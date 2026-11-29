@@ -78,7 +78,7 @@ export async function GET(request: NextRequest) {
     if (supabase) {
       let empresaQuery = supabase
         .from('empresas')
-        .select('id, plano, nome_empresa, endereco, telefone, email, cep, lat, lon');
+        .select('id, plano, nome_empresa, endereco, telefone, email, cep, lat, lon, cnpj, razao_social, nome_fantasia, inscricao_estadual, responsavel_nome, responsavel_cpf, cidade, estado');
 
       if (usuario.empresaId) {
         empresaQuery = empresaQuery.eq('id', usuario.empresaId);
@@ -101,6 +101,16 @@ export async function GET(request: NextRequest) {
         if (empresaData.cep) settingsData.cep = empresaData.cep;
         if (empresaData.lat) settingsData.latEmpresa = empresaData.lat;
         if (empresaData.lon) settingsData.lonEmpresa = empresaData.lon;
+
+        // Dados PJ
+        if (empresaData.cnpj) settingsData.cnpj = empresaData.cnpj;
+        if (empresaData.razao_social) settingsData.razaoSocial = empresaData.razao_social;
+        if (empresaData.nome_fantasia) settingsData.nomeFantasia = empresaData.nome_fantasia;
+        if (empresaData.inscricao_estadual) settingsData.inscricaoEstadual = empresaData.inscricao_estadual;
+        if (empresaData.responsavel_nome) settingsData.responsavelNome = empresaData.responsavel_nome;
+        if (empresaData.responsavel_cpf) settingsData.responsavelCpf = empresaData.responsavel_cpf;
+        if (empresaData.cidade) settingsData.cidadePj = empresaData.cidade;
+        if (empresaData.estado) settingsData.estadoPj = empresaData.estado;
 
         const { data: planosSupabase, error: planosError } = await supabase
           .from('planos')
@@ -164,12 +174,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    let dadosAntigos: any = { nome_empresa: '', endereco: '', telefone: '', email: '', cep: '', lat: null, lon: null };
+    let dadosAntigos: any = { nome_empresa: '', endereco: '', telefone: '', email: '', cep: '', lat: null, lon: null, cnpj: '', razao_social: '', nome_fantasia: '', inscricao_estadual: '', responsavel_nome: '', responsavel_cpf: '', cidade: '', estado: '' };
 
     if (supabase && empresaIdAlvo) {
       const { data: empresaAntes } = await supabase
         .from('empresas')
-        .select('nome_empresa, endereco, telefone, email, cep, lat, lon')
+        .select('nome_empresa, endereco, telefone, email, cep, lat, lon, cnpj, razao_social, nome_fantasia, inscricao_estadual, responsavel_nome, responsavel_cpf, cidade, estado')
         .eq('id', empresaIdAlvo)
         .maybeSingle();
 
@@ -187,7 +197,15 @@ export async function POST(request: NextRequest) {
           email: body.emailEmpresa || null,
           cep: body.cep || null,
           lat: body.latEmpresa || null,
-          lon: body.lonEmpresa || null
+          lon: body.lonEmpresa || null,
+          cnpj: body.cnpj || null,
+          razao_social: body.razaoSocial || null,
+          nome_fantasia: body.nomeFantasia || null,
+          inscricao_estadual: body.inscricaoEstadual || null,
+          responsavel_nome: body.responsavelNome || null,
+          responsavel_cpf: body.responsavelCpf || null,
+          cidade: body.cidadePj || null,
+          estado: body.estadoPj || null
         })
         .eq('id', empresaIdAlvo);
 

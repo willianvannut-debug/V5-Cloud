@@ -17,6 +17,13 @@ interface ToleranciaInfo {
   expiraEm: string;
 }
 
+interface CadastroPJInfo {
+  preenchido: boolean;
+  diasRestantes: number;
+  prazoExpirado: boolean;
+  bloqueado: boolean;
+}
+
 interface EmpresaInfo {
   id: string;
   nomeEmpresa: string;
@@ -24,6 +31,7 @@ interface EmpresaInfo {
   endereco: string;
   plano: string;
   tolerancia: ToleranciaInfo | null;
+  cadastroPJ: CadastroPJInfo | null;
 }
 
 interface AuthContextType {

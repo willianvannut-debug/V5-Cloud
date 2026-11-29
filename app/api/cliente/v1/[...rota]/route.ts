@@ -5,6 +5,7 @@
 //  POST  login                      { cpf, senha, empresa_id? }
 //  POST  primeiro-acesso/verificar  { cpf }
 //  POST  primeiro-acesso/ativar     { cpf, senha, email }
+//  POST  primeiro-acesso/consentimento { cpf, data_nascimento, aceite_*, plataforma }
 //  GET   me                         | PATCH me { latitude, longitude, ponto_referencia }
 //  GET   faturas                    (?abertas=1 → só pendentes/vencidas)
 //  GET   contrato
@@ -73,6 +74,60 @@ async function primeiroAcessoAtivar(req: Request) {
   const { data: resultado, error } = await db.rpc('ativar_conta_cliente', { p_cpf: c.cpf, p_senha: String(senha), p_email: emailLimpo });
   if (error) return erro('Não foi possível criar sua conta', 500);
   return ok({ resultado });
+}
+
+async function primeiroAcessoConsentimento(req: Request) {
+  if (excedeuTentativas(`lgpd:${ipDe(req)}`, 20)) return erro('Muitas tentativas. Aguarde alguns minutos.', 429);
+  const b = await corpo(req);
+  const cpfLimpo = soDigitos(b.cpf);
+  if (cpfLimpo.length !== 11) return erro('CPF inválido');
+
+  // Validar data de nascimento (formato YYYY-MM-DD)
+  const dataNasc = String(b.data_nascimento || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dataNasc)) return erro('Data de nascimento inválida');
+  const nascDate = new Date(dataNasc + 'T00:00:00');
+  if (isNaN(nascDate.getTime())) return erro('Data de nascimento inválida');
+
+  // Verificar idade (18+)
+  const hoje = new Date();
+  let idade = hoje.getFullYear() - nascDate.getFullYear();
+  if (hoje.getMonth() < nascDate.getMonth() || (hoje.getMonth() === nascDate.getMonth() && hoje.getDate() < nascDate.getDate())) {
+    idade--;
+  }
+  if (idade < 18) return erro('É necessário ter 18 anos ou mais', 400, 'MENOR_DE_IDADE');
+
+  // Buscar cliente pelo CPF
+  const { data: cliente } = await db.from('clientes').select('id, empresa_id, data_nascimento')
+    .in('cpf', variacoesCpf(cpfLimpo)).limit(1).maybeSingle();
+  if (!cliente) return erro('Cliente não encontrado', 404);
+
+  // Registrar consentimento
+  const { error: insertError } = await db.from('consentimentos_lgpd').insert({
+    cliente_id: cliente.id,
+    empresa_id: cliente.empresa_id,
+    versao_termos: '1.0',
+    aceite_termos_uso: !!b.aceite_termos_uso,
+    aceite_politica_privacidade: !!b.aceite_politica_privacidade,
+    aceite_coleta_dados: !!b.aceite_coleta_dados,
+    aceite_compartilhamento: !!b.aceite_compartilhamento,
+    data_nascimento: dataNasc,
+    maior_idade_confirmado: true,
+    ip_address: ipDe(req),
+    user_agent: req.headers.get('user-agent') || null,
+    plataforma: texto(b.plataforma, 30) || null,
+    app_version: texto(b.app_version, 20) || null,
+  });
+  if (insertError) {
+    console.error('[LGPD] Erro ao inserir consentimento:', insertError);
+    return erro('Não foi possível registrar o consentimento', 500);
+  }
+
+  // Atualizar data_nascimento no cliente se não tiver
+  if (!cliente.data_nascimento) {
+    await db.from('clientes').update({ data_nascimento: dataNasc }).eq('id', cliente.id);
+  }
+
+  return ok({ sucesso: true }, 201);
 }
 
 // ---------------------------------------------------------------- autenticadas
@@ -279,6 +334,7 @@ async function rotear(req: Request, ctx: Ctx) {
   if (m === 'POST' && a === 'login') return login(req);
   if (m === 'POST' && a === 'primeiro-acesso' && b === 'verificar') return primeiroAcessoVerificar(req);
   if (m === 'POST' && a === 'primeiro-acesso' && b === 'ativar') return primeiroAcessoAtivar(req);
+  if (m === 'POST' && a === 'primeiro-acesso' && b === 'consentimento') return primeiroAcessoConsentimento(req);
 
   const s = await getClienteDaRequisicao(req);
   if (!s) return erro('Sessão expirada. Entre novamente.', 401, 'SESSAO_INVALIDA');

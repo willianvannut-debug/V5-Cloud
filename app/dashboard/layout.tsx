@@ -13,6 +13,7 @@ import { playSound } from '@/lib/sound';
 import { painelApi } from '@/lib/painel-api';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { ToleranciaPlano } from '@/components/ToleranciaPlano';
+import { CadastroPJObrigatorio } from '@/components/CadastroPJObrigatorio';
 import { useAuth } from '@/context/AuthContext';
 
 
@@ -49,6 +50,8 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex font-sans text-zinc-50">
       <Sidebar />
+      {/* Verificação obrigatória de cadastro PJ (popup/bloqueio) */}
+      <CadastroPJObrigatorio />
       <main className="flex-1 overflow-y-auto flex flex-col">
         {/* Banner de tolerância de plano (aparece no topo quando necessário) */}
         <ToleranciaPlano

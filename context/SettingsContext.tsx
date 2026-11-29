@@ -47,7 +47,16 @@ interface SettingsContextType {
   cidadeEmpresa: string;
   latEmpresa: number;
   lonEmpresa: number;
-  planoAtivo: string; 
+  planoAtivo: string;
+  // Dados PJ
+  cnpj: string;
+  razaoSocial: string;
+  nomeFantasia: string;
+  inscricaoEstadual: string;
+  responsavelNome: string;
+  responsavelCpf: string;
+  cidadePj: string;
+  estadoPj: string;
   ctos: CtoItem[];
   planos: PlanoItem[];
   funcionarios: FuncionarioItem[];
@@ -85,6 +94,16 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const [lonEmpresa, setLonEmpresa] = useState(-48.1133);
   const [planoAtivo, setPlanoAtivo] = useState('essencial');
 
+  // Dados PJ
+  const [cnpj, setCnpj] = useState('');
+  const [razaoSocial, setRazaoSocial] = useState('');
+  const [nomeFantasia, setNomeFantasia] = useState('');
+  const [inscricaoEstadual, setInscricaoEstadual] = useState('');
+  const [responsavelNome, setResponsavelNome] = useState('');
+  const [responsavelCpf, setResponsavelCpf] = useState('');
+  const [cidadePj, setCidadePj] = useState('');
+  const [estadoPj, setEstadoPj] = useState('');
+
   const [ctos, setCtos] = useState<CtoItem[]>([]);
   const [planos, setPlanos] = useState<PlanoItem[]>([]);
   const [funcionarios, setFuncionarios] = useState<FuncionarioItem[]>([]);
@@ -108,6 +127,15 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
           if (data.latEmpresa !== undefined) setLatEmpresa(Number(data.latEmpresa));
           if (data.lonEmpresa !== undefined) setLonEmpresa(Number(data.lonEmpresa));
           if (data.planoAtivo) setPlanoAtivo(String(data.planoAtivo).toLowerCase().trim());
+          // Dados PJ
+          if (data.cnpj) setCnpj(data.cnpj);
+          if (data.razaoSocial) setRazaoSocial(data.razaoSocial);
+          if (data.nomeFantasia) setNomeFantasia(data.nomeFantasia);
+          if (data.inscricaoEstadual) setInscricaoEstadual(data.inscricaoEstadual);
+          if (data.responsavelNome) setResponsavelNome(data.responsavelNome);
+          if (data.responsavelCpf) setResponsavelCpf(data.responsavelCpf);
+          if (data.cidadePj) setCidadePj(data.cidadePj);
+          if (data.estadoPj) setEstadoPj(data.estadoPj);
           if (data.planos && Array.isArray(data.planos)) setPlanos(data.planos);
           if (data.ctos && Array.isArray(data.ctos)) setCtos(data.ctos);
         }
@@ -259,10 +287,12 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <SettingsContext.Provider value={{ 
-      nomeProvedor, logoUrl, telefone, emailEmpresa, cep, nomeUsuario, 
-      cidadeEmpresa, latEmpresa, lonEmpresa, planoAtivo, ctos, planos, funcionarios, 
-      recarregarDados: carregarDadosDoBanco, salvarConfiguracoes 
+    <SettingsContext.Provider value={{
+      nomeProvedor, logoUrl, telefone, emailEmpresa, cep, nomeUsuario,
+      cidadeEmpresa, latEmpresa, lonEmpresa, planoAtivo,
+      cnpj, razaoSocial, nomeFantasia, inscricaoEstadual, responsavelNome, responsavelCpf, cidadePj, estadoPj,
+      ctos, planos, funcionarios,
+      recarregarDados: carregarDadosDoBanco, salvarConfiguracoes
     }}>
       <div className="dark bg-zinc-950 text-zinc-50 min-h-screen">
         {children}

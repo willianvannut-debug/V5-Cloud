@@ -166,7 +166,26 @@ export default function ConfiguracoesPage() {
 
   const [listaPlanos, setListaPlanos] = useState<PlanoItem[]>(planos);
   const [listaFuncionarios, setListaFuncionarios] = useState<FuncionarioItem[]>(funcionarios);
-   
+
+  // Dados PJ da empresa
+  const cnpjBanco = settings?.cnpj || '';
+  const razaoSocialBanco = settings?.razaoSocial || '';
+  const nomeFantasiaBanco = settings?.nomeFantasia || '';
+  const inscricaoEstadualBanco = settings?.inscricaoEstadual || '';
+  const responsavelNomeBanco = settings?.responsavelNome || '';
+  const responsavelCpfBanco = settings?.responsavelCpf || '';
+  const cidadePjBanco = settings?.cidadePj || '';
+  const estadoPjBanco = settings?.estadoPj || '';
+
+  const [inputCnpj, setInputCnpj] = useState(cnpjBanco);
+  const [inputRazaoSocial, setInputRazaoSocial] = useState(razaoSocialBanco);
+  const [inputNomeFantasia, setInputNomeFantasia] = useState(nomeFantasiaBanco);
+  const [inputInscricaoEstadual, setInputInscricaoEstadual] = useState(inscricaoEstadualBanco);
+  const [inputResponsavelNome, setInputResponsavelNome] = useState(responsavelNomeBanco);
+  const [inputResponsavelCpf, setInputResponsavelCpf] = useState(responsavelCpfBanco);
+  const [inputCidadePj, setInputCidadePj] = useState(cidadePjBanco);
+  const [inputEstadoPj, setInputEstadoPj] = useState(estadoPjBanco);
+
   const [exibirCamposSenha, setExibirCamposSenha] = useState(false);
   const [senhaAntiga, setSenhaAntiga] = useState('');
   const [novaSenha, setNovaSenha] = useState('');
@@ -187,6 +206,19 @@ export default function ConfiguracoesPage() {
 
   const [carregandoBackup, setCarregandoBackup] = useState(false);
   const [carregandoRestauracao, setCarregandoRestauracao] = useState(false);
+
+  // 🚫 Modal de Cancelamento de Assinatura
+  const [modalCancelarAberto, setModalCancelarAberto] = useState(false);
+  const [cancelCheck1, setCancelCheck1] = useState(false);
+  const [cancelCheck2, setCancelCheck2] = useState(false);
+  const [cancelCheck3, setCancelCheck3] = useState(false);
+  const [cancelCheck4, setCancelCheck4] = useState(false);
+  const [fraseCancelamento, setFraseCancelamento] = useState('');
+  const [loadingCancelar, setLoadingCancelar] = useState(false);
+  const FRASE_CONFIRMACAO = 'CANCELAR MINHA ASSINATURA';
+  const todosChecksMarcados = cancelCheck1 && cancelCheck2 && cancelCheck3 && cancelCheck4;
+  const fraseCorreta = fraseCancelamento.trim().toUpperCase() === FRASE_CONFIRMACAO;
+  const podeCancelar = todosChecksMarcados && fraseCorreta && !loadingCancelar;
 
   const { theme = 'dark', setTheme } = useTheme();
   // 🔊 Estado do Som (Ligar / Desligar)
@@ -240,6 +272,15 @@ export default function ConfiguracoesPage() {
     setInputLon(lonAtual);
     setListaPlanos(planos || []);
     setListaFuncionarios(funcionarios || []);
+    // Sync PJ
+    setInputCnpj(cnpjBanco);
+    setInputRazaoSocial(razaoSocialBanco);
+    setInputNomeFantasia(nomeFantasiaBanco);
+    setInputInscricaoEstadual(inscricaoEstadualBanco);
+    setInputResponsavelNome(responsavelNomeBanco);
+    setInputResponsavelCpf(responsavelCpfBanco);
+    setInputCidadePj(cidadePjBanco);
+    setInputEstadoPj(estadoPjBanco);
 
     if (typeof window !== 'undefined') {
       if (!document.getElementById('leaflet-css')) {
@@ -446,7 +487,15 @@ export default function ConfiguracoesPage() {
           lonEmpresa: inputLon,
           ctos,
           planos: listaPlanos,
-          funcionarios: listaFuncionarios
+          funcionarios: listaFuncionarios,
+          cnpj: inputCnpj,
+          razaoSocial: inputRazaoSocial,
+          nomeFantasia: inputNomeFantasia,
+          inscricaoEstadual: inputInscricaoEstadual,
+          responsavelNome: inputResponsavelNome,
+          responsavelCpf: inputResponsavelCpf,
+          cidadePj: inputCidadePj,
+          estadoPj: inputEstadoPj
         })
       });
 
@@ -543,6 +592,46 @@ export default function ConfiguracoesPage() {
       console.error(err);
       alert("Erro de conexão ao processar pagamento.");
       setLoadingPlanoStripe(null);
+    }
+  };
+
+  // 🚫 Função de Cancelamento de Assinatura
+  const handleCancelarAssinatura = async () => {
+    if (!podeCancelar) return;
+    setLoadingCancelar(true);
+    try {
+      await logger.info('CANCELAMENTO_ASSINATURA_INICIADO', 'sistema', `Solicitação de cancelamento iniciada pelo operador`);
+
+      const res = await fetch('/api/assinatura/cancelar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          confirmacoes: [cancelCheck1, cancelCheck2, cancelCheck3, cancelCheck4],
+          fraseConfirmacao: fraseCancelamento,
+        }),
+      });
+
+      const data = await res.json();
+
+      if (data.sucesso) {
+        await logger.sucesso('CANCELAMENTO_ASSINATURA_AGENDADO', 'sistema', data.mensagem);
+        alert(data.mensagem);
+        setModalCancelarAberto(false);
+        setCancelCheck1(false);
+        setCancelCheck2(false);
+        setCancelCheck3(false);
+        setCancelCheck4(false);
+        setFraseCancelamento('');
+        window.location.reload();
+      } else {
+        await logger.erro('ERRO_CANCELAMENTO', 'sistema', data.mensagem, new Error(data.mensagem));
+        alert('Erro: ' + data.mensagem);
+      }
+    } catch (err: any) {
+      await logger.erro('ERRO_CANCELAMENTO_CONEXAO', 'sistema', 'Erro de conexão ao cancelar', err);
+      alert('Erro de conexão ao processar o cancelamento.');
+    } finally {
+      setLoadingCancelar(false);
     }
   };
 
@@ -807,6 +896,136 @@ export default function ConfiguracoesPage() {
                   📍 Coordenadas atuais fixadas: Lat <strong className="text-zinc-400">{inputLat.toFixed(4)}</strong>, Lon <strong className="text-zinc-400">{inputLon.toFixed(4)}</strong>
                 </div>
 
+              </CardContent>
+            </Card>
+
+            {/* DADOS PJ - PESSOA JURÍDICA */}
+            <Card className="border border-zinc-900 bg-zinc-900/40 backdrop-blur">
+              <CardHeader className="border-b border-zinc-900/85 pb-4">
+                <CardTitle className="text-xs uppercase font-mono tracking-wide text-zinc-400 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-emerald-400" /> Dados da Pessoa Jurídica (PJ)
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-5 space-y-4">
+                <div className="p-3 bg-emerald-500/5 border border-emerald-500/20 rounded-xl text-[11px] font-mono text-zinc-400 leading-relaxed flex items-start gap-2.5">
+                  <span className="text-emerald-400 text-base">📋</span>
+                  <div>
+                    <strong className="text-emerald-400 uppercase">Dados Cadastrais PJ:</strong> Preencha os dados da sua empresa para ficar em conformidade com a legislação brasileira. CNPJ, Razão Social e Responsável Legal são obrigatórios.
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-mono uppercase text-zinc-400">CNPJ</label>
+                    <input
+                      type="text"
+                      value={inputCnpj}
+                      onChange={(e) => {
+                        const v = e.target.value.replace(/\D/g, '').slice(0, 14);
+                        const formatted = v.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+                        setInputCnpj(v.length === 14 ? formatted : v);
+                      }}
+                      placeholder="00.000.000/0000-00"
+                      className="w-full bg-black/50 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 transition-colors"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-mono uppercase text-zinc-400">Inscrição Estadual</label>
+                    <input
+                      type="text"
+                      value={inputInscricaoEstadual}
+                      onChange={(e) => setInputInscricaoEstadual(e.target.value)}
+                      placeholder="Inscrição Estadual (opcional)"
+                      className="w-full bg-black/50 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 transition-colors"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-mono uppercase text-zinc-400">Razão Social</label>
+                    <input
+                      type="text"
+                      value={inputRazaoSocial}
+                      onChange={(e) => setInputRazaoSocial(e.target.value)}
+                      placeholder="Nome registrado na Receita Federal"
+                      className="w-full bg-black/50 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 transition-colors"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-mono uppercase text-zinc-400">Nome Fantasia</label>
+                    <input
+                      type="text"
+                      value={inputNomeFantasia}
+                      onChange={(e) => setInputNomeFantasia(e.target.value)}
+                      placeholder="Nome comercial da empresa"
+                      className="w-full bg-black/50 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 transition-colors"
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-zinc-900">
+                  <p className="text-[10px] font-mono uppercase text-zinc-500 mb-3 tracking-wider">Responsável Legal</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-mono uppercase text-zinc-400">Nome Completo</label>
+                      <input
+                        type="text"
+                        value={inputResponsavelNome}
+                        onChange={(e) => setInputResponsavelNome(e.target.value)}
+                        placeholder="Nome do responsável legal"
+                        className="w-full bg-black/50 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 transition-colors"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-mono uppercase text-zinc-400">CPF do Responsável</label>
+                      <input
+                        type="text"
+                        value={inputResponsavelCpf}
+                        onChange={(e) => {
+                          const v = e.target.value.replace(/\D/g, '').slice(0, 11);
+                          const formatted = v.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
+                          setInputResponsavelCpf(v.length === 11 ? formatted : v);
+                        }}
+                        placeholder="000.000.000-00"
+                        className="w-full bg-black/50 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 transition-colors"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-zinc-900">
+                  <p className="text-[10px] font-mono uppercase text-zinc-500 mb-3 tracking-wider">Endereço Comercial</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-mono uppercase text-zinc-400">Cidade</label>
+                      <input
+                        type="text"
+                        value={inputCidadePj}
+                        onChange={(e) => setInputCidadePj(e.target.value)}
+                        placeholder="Cidade da empresa"
+                        className="w-full bg-black/50 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 transition-colors"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-mono uppercase text-zinc-400">Estado (UF)</label>
+                      <select
+                        value={inputEstadoPj}
+                        onChange={(e) => setInputEstadoPj(e.target.value)}
+                        className="w-full bg-black/50 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 transition-colors"
+                      >
+                        <option value="">Selecione...</option>
+                        {['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'].map(uf => (
+                          <option key={uf} value={uf}>{uf}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
               </CardContent>
             </Card>
 
@@ -1154,7 +1373,7 @@ export default function ConfiguracoesPage() {
 
                 <button
                   type="button"
-                  onClick={() => setModalExcluirAberto(true)}
+                  onClick={() => { setModalCancelarAberto(true); setCancelCheck1(false); setCancelCheck2(false); setCancelCheck3(false); setCancelCheck4(false); setFraseCancelamento(''); }}
                   className="px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20 text-xs font-mono font-bold uppercase transition-all flex items-center justify-center gap-2 cursor-pointer w-full sm:w-auto"
                 >
                   <AlertTriangle className="w-4 h-4" /> Excluir Conta
@@ -1396,12 +1615,152 @@ export default function ConfiguracoesPage() {
             </div>
 
             <div className="mt-4 pt-4 border-t border-[#1e3b29] flex justify-end">
-              <button 
-                type="button" 
-                onClick={() => setModalPlanosAberto(false)} 
+              <button
+                type="button"
+                onClick={() => setModalPlanosAberto(false)}
                 className="px-6 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 text-xs uppercase tracking-wider border border-zinc-800 transition-colors cursor-pointer"
               >
                 Fechar
+              </button>
+            </div>
+
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE CANCELAMENTO DE ASSINATURA */}
+      {modalCancelarAberto && (
+        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-zinc-950 border border-red-900/50 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl">
+
+            {/* Header */}
+            <div className="p-5 border-b border-red-900/30 bg-red-950/20">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm uppercase font-mono tracking-wider text-red-400 font-bold flex items-center gap-2">
+                  <ShieldAlert className="w-5 h-5" /> Cancelar Assinatura
+                </h3>
+                <button
+                  onClick={() => { setModalCancelarAberto(false); setCancelCheck1(false); setCancelCheck2(false); setCancelCheck3(false); setCancelCheck4(false); setFraseCancelamento(''); }}
+                  className="text-zinc-500 hover:text-white p-1 rounded-lg hover:bg-zinc-800 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <p className="text-xs text-zinc-400 font-mono mt-2">
+                Plano atual: <span className="text-red-300 font-bold">{planoAtivoAtual.toUpperCase()}</span>
+              </p>
+            </div>
+
+            {/* Corpo - Consequências */}
+            <div className="p-5 space-y-4 max-h-[60vh] overflow-y-auto">
+              <div className="bg-red-950/20 border border-red-900/30 rounded-xl p-4">
+                <p className="text-xs font-mono text-red-300 font-bold uppercase tracking-wider mb-1">Atenção: Esta ação é irreversível</p>
+                <p className="text-xs font-mono text-zinc-400">
+                  Ao cancelar, você perderá o acesso ao sistema no final do período já pago. Leia cada item abaixo com atenção.
+                </p>
+              </div>
+
+              {/* Check 1 */}
+              <label className="flex items-start gap-3 cursor-pointer group">
+                <input
+                  type="checkbox"
+                  checked={cancelCheck1}
+                  onChange={(e) => setCancelCheck1(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded border-zinc-700 bg-zinc-900 text-red-500 focus:ring-red-500 cursor-pointer accent-red-500"
+                />
+                <span className="text-xs font-mono text-zinc-300 group-hover:text-white transition-colors">
+                  Eu entendo que <strong className="text-red-400">todos os meus clientes, contratos e ordens de serviço</strong> serão removidos permanentemente após o cancelamento.
+                </span>
+              </label>
+
+              {/* Check 2 */}
+              <label className="flex items-start gap-3 cursor-pointer group">
+                <input
+                  type="checkbox"
+                  checked={cancelCheck2}
+                  onChange={(e) => setCancelCheck2(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded border-zinc-700 bg-zinc-900 text-red-500 focus:ring-red-500 cursor-pointer accent-red-500"
+                />
+                <span className="text-xs font-mono text-zinc-300 group-hover:text-white transition-colors">
+                  Eu entendo que <strong className="text-red-400">minha equipe (operadores e técnicos)</strong> perderá o acesso ao sistema e ao aplicativo.
+                </span>
+              </label>
+
+              {/* Check 3 */}
+              <label className="flex items-start gap-3 cursor-pointer group">
+                <input
+                  type="checkbox"
+                  checked={cancelCheck3}
+                  onChange={(e) => setCancelCheck3(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded border-zinc-700 bg-zinc-900 text-red-500 focus:ring-red-500 cursor-pointer accent-red-500"
+                />
+                <span className="text-xs font-mono text-zinc-300 group-hover:text-white transition-colors">
+                  Eu entendo que <strong className="text-red-400">CTOs, áreas de cobertura, leads e viabilidades</strong> cadastradas serão perdidos e não poderão ser recuperados.
+                </span>
+              </label>
+
+              {/* Check 4 */}
+              <label className="flex items-start gap-3 cursor-pointer group">
+                <input
+                  type="checkbox"
+                  checked={cancelCheck4}
+                  onChange={(e) => setCancelCheck4(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded border-zinc-700 bg-zinc-900 text-red-500 focus:ring-red-500 cursor-pointer accent-red-500"
+                />
+                <span className="text-xs font-mono text-zinc-300 group-hover:text-white transition-colors">
+                  Eu entendo que <strong className="text-red-400">não haverá reembolso</strong> do período já pago e que o acesso continuará até o final do ciclo de cobrança atual.
+                </span>
+              </label>
+
+              {/* Separador */}
+              <div className="border-t border-zinc-800 my-2" />
+
+              {/* Campo de confirmação por frase */}
+              <div className="space-y-2">
+                <p className="text-xs font-mono text-zinc-400">
+                  Para confirmar, digite a frase abaixo:
+                </p>
+                <div className="bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 select-all">
+                  <p className="text-xs font-mono text-red-400 font-bold tracking-wider">{FRASE_CONFIRMACAO}</p>
+                </div>
+                <input
+                  type="text"
+                  value={fraseCancelamento}
+                  onChange={(e) => setFraseCancelamento(e.target.value)}
+                  placeholder="Digite a frase acima..."
+                  className="w-full bg-black/50 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-red-500 placeholder:text-zinc-600"
+                  disabled={!todosChecksMarcados}
+                />
+                {!todosChecksMarcados && (
+                  <p className="text-[10px] font-mono text-zinc-600">Marque todas as caixas acima para habilitar este campo.</p>
+                )}
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="p-5 border-t border-red-900/30 bg-red-950/10 flex justify-between items-center">
+              <button
+                type="button"
+                onClick={() => { setModalCancelarAberto(false); setCancelCheck1(false); setCancelCheck2(false); setCancelCheck3(false); setCancelCheck4(false); setFraseCancelamento(''); }}
+                className="px-5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 text-xs uppercase tracking-wider border border-zinc-800 transition-colors cursor-pointer"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                onClick={handleCancelarAssinatura}
+                disabled={!podeCancelar}
+                className={`px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider font-bold transition-all flex items-center gap-2 ${
+                  podeCancelar
+                    ? 'bg-red-600 hover:bg-red-700 text-white border border-red-500 cursor-pointer shadow-lg shadow-red-900/30'
+                    : 'bg-zinc-900 text-zinc-600 border border-zinc-800 cursor-not-allowed'
+                }`}
+              >
+                {loadingCancelar ? (
+                  <><Loader2 className="w-4 h-4 animate-spin" /> Processando...</>
+                ) : (
+                  <><ShieldAlert className="w-4 h-4" /> Confirmar Cancelamento</>
+                )}
               </button>
             </div>
 
@@ -1480,37 +1839,7 @@ export default function ConfiguracoesPage() {
         </div>
       )}
 
-      {/* MODAL DE EXCLUSÃO DE CONTA */}
-      {modalExcluirAberto && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-zinc-900 border border-red-500/40 rounded-2xl w-full max-w-md overflow-hidden shadow-[0_0_30px_rgba(239,68,68,0.2)] flex flex-col p-6 space-y-5">
-            <div className="flex justify-between items-start">
-              <div className="p-3 rounded-xl bg-red-500/10 text-red-400 border border-red-500/20">
-                <AlertTriangle className="w-6 h-6" />
-              </div>
-              <button onClick={() => setModalExcluirAberto(false)} className="text-zinc-400 hover:text-white p-1 rounded-lg hover:bg-zinc-800 cursor-pointer">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="space-y-2">
-              <h3 className="text-base font-bold font-mono text-white">Deseja excluir a minha conta?</h3>
-              <p className="text-xs text-zinc-300 font-mono leading-relaxed">
-                <strong className="text-red-400">ATENÇÃO:</strong> Conforme a LGPD, esta ação removerá seus dados pessoais de acesso do sistema de forma permanente e irreversível.
-              </p>
-            </div>
-
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-zinc-800">
-              <button type="button" onClick={() => setModalExcluirAberto(false)} className="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-mono uppercase font-bold cursor-pointer">
-                Cancelar
-              </button>
-              <button type="button" onClick={confirmarExclusaoDefinitiva} className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-mono uppercase font-bold cursor-pointer shadow-[0_0_15px_rgba(239,68,68,0.4)]">
-                Desejo excluir a minha conta
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Modal de exclusão removido - agora usa o modal de cancelamento com confirmação robusta */}
 
     </div>
   );
