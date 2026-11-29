@@ -30,11 +30,11 @@ export function reguaRoutes(db: Pool) {
 
         // Insere steps padrão
         const defaultSteps = [
-          { step_type: 'before', days_offset: 5, channel: 'whatsapp', message: 'Olá {nome}! Sua fatura de R${valor} vence em {dias} dias. Pague pelo link: {link}', sort_order: 1 },
-          { step_type: 'before', days_offset: 1, channel: 'whatsapp', message: 'Olá {nome}! Sua fatura de R${valor} vence amanhã. Evite juros, pague agora: {link}', sort_order: 2 },
-          { step_type: 'after',  days_offset: 1, channel: 'whatsapp', message: 'Olá {nome}, sua fatura de R${valor} venceu ontem. Pague agora e evite multa: {link}', sort_order: 3 },
+          { step_type: 'before', days_offset: 5, channel: 'app'     , message: 'Olá {nome}! Sua fatura de R${valor} vence em {dias} dias. Pague pelo link: {link}', sort_order: 1 },
+          { step_type: 'before', days_offset: 1, channel: 'app'     , message: 'Olá {nome}! Sua fatura de R${valor} vence amanhã. Evite juros, pague agora: {link}', sort_order: 2 },
+          { step_type: 'after',  days_offset: 1, channel: 'app'     , message: 'Olá {nome}, sua fatura de R${valor} venceu ontem. Pague agora e evite multa: {link}', sort_order: 3 },
           { step_type: 'after',  days_offset: 7, channel: 'email',    message: 'Prezado(a) {nome}, identificamos que sua fatura de R${valor} está em atraso há {dias} dias. Regularize pelo link: {link}', sort_order: 4 },
-          { step_type: 'after',  days_offset: 15, channel: 'whatsapp', message: '{nome}, sua fatura está em atraso há {dias} dias. Regularize para evitar suspensão do serviço: {link}', sort_order: 5 },
+          { step_type: 'after',  days_offset: 15, channel: 'app'     , message: '{nome}, sua fatura está em atraso há {dias} dias. Regularize para evitar suspensão do serviço: {link}', sort_order: 5 },
           { step_type: 'after',  days_offset: 30, channel: 'email',    message: 'AVISO: {nome}, sua conexão será suspensa em 48h por inadimplência. Valor: R${valor}. Regularize: {link}', sort_order: 6 },
         ];
 

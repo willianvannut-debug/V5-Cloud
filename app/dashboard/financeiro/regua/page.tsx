@@ -27,16 +27,22 @@ import {
   AlertTriangle,
   Zap,
   Edit3,
+  Send,
+  History,
+  MessageSquare,
+  Eye,
   X,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useAuth } from '@/context/AuthContext';
 
 // --- Tipos ---
+type Canal = 'email' | 'app' | 'email_app' | 'whatsapp' | 'sms';
 interface Step {
   id: string;
   step_type: 'before' | 'after';
   days_offset: number;
-  channel: 'whatsapp' | 'email' | 'sms';
+  channel: Canal;
   message: string;
   enabled: boolean;
   sort_order: number;
@@ -50,10 +56,34 @@ interface ReguaConfig {
 }
 
 // --- Helpers ---
-const channelConfig: Record<string, { label: string; icon: any; color: string; bg: string }> = {
-  whatsapp: { label: 'WhatsApp', icon: MessageCircle, color: 'text-green-400', bg: 'bg-green-500/10 border-green-500/20' },
-  email:    { label: 'E-mail',   icon: Mail,          color: 'text-blue-400',  bg: 'bg-blue-500/10 border-blue-500/20' },
-  sms:      { label: 'SMS',      icon: Smartphone,    color: 'text-purple-400', bg: 'bg-purple-500/10 border-purple-500/20' },
+// "emBreve": aparece na tela, mas não pode ser escolhido (ainda não envia)
+const channelConfig: Record<Canal, { label: string; icon: any; color: string; bg: string; emBreve?: boolean; desc: string }> = {
+  email:     { label: 'E-mail',       icon: Mail,          color: 'text-blue-400',    bg: 'bg-blue-500/10 border-blue-500/20',       desc: 'E-mail com botão de pagamento e PIX' },
+  app:       { label: 'App',          icon: Smartphone,    color: 'text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/20', desc: 'Notificação no celular do cliente' },
+  email_app: { label: 'E-mail + App', icon: Bell,          color: 'text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/20', desc: 'Envia pelos dois canais' },
+  whatsapp:  { label: 'WhatsApp',     icon: MessageCircle, color: 'text-zinc-500',    bg: 'bg-zinc-800/40 border-zinc-800',           desc: 'Em breve', emBreve: true },
+  sms:       { label: 'SMS',          icon: MessageSquare, color: 'text-zinc-500',    bg: 'bg-zinc-800/40 border-zinc-800',           desc: 'Em breve', emBreve: true },
+};
+const canalInfo = (c: string) => channelConfig[c as Canal] || channelConfig.app;
+const canaisDoTeste = (c: Canal): ('email' | 'app')[] => (c === 'email_app' ? ['email', 'app'] : c === 'email' ? ['email'] : ['app']);
+
+interface Envio {
+  id: string;
+  canal: 'email' | 'app';
+  destino: string | null;
+  status: 'enviando' | 'enviado' | 'erro' | 'sem_destino';
+  erro: string | null;
+  enviado_em: string;
+  clientes: { nome: string } | null;
+  faturas: { valor: string | null; amount: number | null; data_vencimento: string } | null;
+  billing_rule_steps: { step_type: 'before' | 'after'; days_offset: number } | null;
+}
+interface Previa { cliente: string; canal: 'email' | 'app'; etapa: string; vencimento: string; valor: string; destino: string | null }
+const statusEnvio: Record<string, { label: string; cls: string }> = {
+  enviado:     { label: 'Enviado',     cls: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' },
+  erro:        { label: 'Erro',        cls: 'bg-red-500/10 text-red-400 border-red-500/30' },
+  sem_destino: { label: 'Sem contato', cls: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/30' },
+  enviando:    { label: 'Enviando',    cls: 'bg-zinc-800 text-zinc-400 border-zinc-700' },
 };
 
 const variables = [
@@ -84,17 +114,80 @@ export default function ReguaCobrancaPage() {
   const [success, setSuccess] = useState(false);
   const [editingStep, setEditingStep] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
+  const { operador } = useAuth();
+
+  // Teste de etapa
+  const [testStep, setTestStep] = useState<Step | null>(null);
+  const [testEmail, setTestEmail] = useState('');
+  const [testCpf, setTestCpf] = useState('');
+  const [testando, setTestando] = useState<'email' | 'app' | null>(null);
+  const [testResult, setTestResult] = useState<{ ok: boolean; texto: string } | null>(null);
+
+  // Simulação de hoje + histórico
+  const [simulando, setSimulando] = useState(false);
+  const [simulacao, setSimulacao] = useState<{ data: string; previa: Previa[] } | null>(null);
+  const [envios, setEnvios] = useState<Envio[]>([]);
+  const [resumo30d, setResumo30d] = useState<{ enviados: number; erros: number; semDestino: number } | null>(null);
+
+  const carregarEnvios = async () => {
+    try {
+      const r = await fetch('/api/regua/envios', { credentials: 'include', cache: 'no-store' });
+      const j = await r.json();
+      if (j.ok) { setEnvios(j.envios || []); setResumo30d(j.resumo30d || null); }
+    } catch { /* histórico é opcional */ }
+  };
+
+  const simularHoje = async () => {
+    setSimulando(true);
+    try {
+      const r = await fetch('/api/cron/regua-cobranca?dry_run=true', { credentials: 'include', cache: 'no-store' });
+      const j = await r.json();
+      setSimulacao(j.ok ? { data: j.data, previa: j.previa || [] } : { data: '', previa: [] });
+    } finally {
+      setSimulando(false);
+    }
+  };
+
+  const abrirTeste = (step: Step) => {
+    setTestStep(step);
+    setTestResult(null);
+    if (!testEmail) setTestEmail(operador?.email || '');
+  };
+
+  const enviarTeste = async (canal: 'email' | 'app') => {
+    if (!testStep) return;
+    setTestando(canal);
+    setTestResult(null);
+    try {
+      const r = await fetch('/api/regua/teste', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          canal, email: testEmail, cpf: testCpf,
+          step_type: testStep.step_type, days_offset: testStep.days_offset, message: testStep.message,
+        }),
+      });
+      const j = await r.json().catch(() => ({}));
+      setTestResult(j.ok ? { ok: true, texto: j.mensagem } : { ok: false, texto: j.error || `Erro ${r.status}` });
+    } catch (e: any) {
+      setTestResult({ ok: false, texto: e?.message || 'Falha de conexão' });
+    } finally {
+      setTestando(null);
+    }
+  };
 
   // Form novo step
   const [newStep, setNewStep] = useState({
     step_type: 'before' as 'before' | 'after',
     days_offset: 3,
-    channel: 'whatsapp' as 'whatsapp' | 'email' | 'sms',
+    channel: 'app' as Canal,
     message: 'Olá {nome}! Sua fatura de R${valor} vence em {dias} dias. Pague pelo link: {link}',
   });
 
   useEffect(() => {
     loadConfig();
+    carregarEnvios();
   }, []);
 
   const loadConfig = async () => {
@@ -169,7 +262,7 @@ export default function ReguaCobrancaPage() {
       setNewStep({
         step_type: 'before',
         days_offset: 3,
-        channel: 'whatsapp',
+        channel: 'app',
         message: 'Olá {nome}! Sua fatura de R${valor} vence em {dias} dias. Pague pelo link: {link}',
       });
       setSuccess(true);
@@ -222,6 +315,15 @@ export default function ReguaCobrancaPage() {
           </div>
         </div>
         <div className="flex items-center gap-3">
+          <button
+            onClick={simularHoje}
+            disabled={simulando}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded-lg text-zinc-300 text-[10px] font-mono uppercase transition-all disabled:opacity-50"
+            title="Mostra quem receberia mensagem hoje, sem enviar nada"
+          >
+            {simulando ? <Loader2 className="w-3 h-3 animate-spin" /> : <Eye className="w-3 h-3" />}
+            Simular hoje
+          </button>
           <Toggle checked={config.enabled} onChange={handleToggleRegua} />
           <span className={`text-xs font-mono ${config.enabled ? 'text-emerald-400' : 'text-zinc-600'}`}>
             {config.enabled ? 'ATIVA' : 'INATIVA'}
@@ -269,7 +371,7 @@ export default function ReguaCobrancaPage() {
           <div className="flex items-center justify-center min-w-[600px]">
             {/* Steps antes do vencimento */}
             {beforeSteps.map((step, i) => {
-              const ch = channelConfig[step.channel] || channelConfig.whatsapp;
+              const ch = canalInfo(step.channel);
               const Icon = ch.icon;
               return (
                 <React.Fragment key={step.id}>
@@ -321,7 +423,7 @@ export default function ReguaCobrancaPage() {
 
             {/* Steps depois do vencimento */}
             {afterSteps.map((step, i) => {
-              const ch = channelConfig[step.channel] || channelConfig.whatsapp;
+              const ch = canalInfo(step.channel);
               const Icon = ch.icon;
               return (
                 <React.Fragment key={step.id}>
@@ -386,8 +488,9 @@ export default function ReguaCobrancaPage() {
       <div className="p-3.5 bg-blue-500/10 border border-blue-500/30 rounded-xl flex items-start gap-2">
         <Info className="w-4 h-4 text-blue-400 mt-0.5 shrink-0" />
         <span className="text-blue-400 text-xs font-mono">
-          A régua de cobrança envia notificações automáticas para seus clientes antes e depois do vencimento.
-          Use as variáveis {'{nome}'}, {'{valor}'}, {'{vencimento}'}, {'{dias}'} e {'{link}'} nas mensagens.
+          A régua roda todo dia às 08:30 e avisa seus clientes por <b>e-mail</b> e/ou <b>notificação no app</b>, antes e depois do vencimento.
+          Cada etapa é enviada uma única vez por fatura. Use as variáveis {'{nome}'}, {'{valor}'}, {'{vencimento}'}, {'{dias}'} e {'{link}'} nas mensagens.
+          WhatsApp e SMS chegam em breve.
         </span>
       </div>
 
@@ -430,6 +533,7 @@ export default function ReguaCobrancaPage() {
                     onToggle={(enabled) => handleToggleStep(step.id, enabled)}
                     onUpdate={(updates) => handleUpdateStep(step.id, updates)}
                     onDelete={() => handleDeleteStep(step.id)}
+                    onTest={() => abrirTeste(step)}
                   />
                 ))}
               </div>
@@ -469,6 +573,7 @@ export default function ReguaCobrancaPage() {
                     onToggle={(enabled) => handleToggleStep(step.id, enabled)}
                     onUpdate={(updates) => handleUpdateStep(step.id, updates)}
                     onDelete={() => handleDeleteStep(step.id)}
+                    onTest={() => abrirTeste(step)}
                   />
                 ))}
               </div>
@@ -484,6 +589,170 @@ export default function ReguaCobrancaPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* ==================== SIMULAÇÃO DE HOJE ==================== */}
+      {simulacao && (
+        <Card className="bg-zinc-900/40 backdrop-blur border border-zinc-900">
+          <CardHeader className="border-b border-zinc-900/85 pb-4">
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-xs uppercase font-mono tracking-wide text-zinc-400 flex items-center gap-2">
+                <Eye className="w-4 h-4 text-emerald-400" />
+                Simulação de hoje {simulacao.data && `(${simulacao.data.split('-').reverse().join('/')})`} — nada foi enviado
+              </CardTitle>
+              <button onClick={() => setSimulacao(null)} className="text-zinc-500 hover:text-zinc-300"><X className="w-4 h-4" /></button>
+            </div>
+          </CardHeader>
+          <CardContent className="p-0">
+            {simulacao.previa.length === 0 ? (
+              <p className="text-xs font-mono text-zinc-500 p-6 text-center">
+                Nenhum cliente receberia mensagem hoje. {config.enabled ? 'Nenhuma fatura em aberto cai nas etapas ativas.' : 'A régua está inativa.'}
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs font-mono">
+                  <thead><tr className="border-b border-zinc-900/50 text-[10px] uppercase text-zinc-500">
+                    <th className="text-left p-3">Cliente</th><th className="text-left p-3">Canal</th><th className="text-left p-3">Etapa</th>
+                    <th className="text-left p-3">Vencimento</th><th className="text-left p-3">Valor</th><th className="text-left p-3">Destino</th>
+                  </tr></thead>
+                  <tbody>
+                    {simulacao.previa.map((p, i) => (
+                      <tr key={i} className="border-b border-zinc-900/50">
+                        <td className="p-3 text-zinc-200">{p.cliente}</td>
+                        <td className="p-3">{p.canal === 'email' ? 'E-mail' : 'App'}</td>
+                        <td className="p-3 text-zinc-400">{p.etapa}</td>
+                        <td className="p-3 text-zinc-400">{p.vencimento}</td>
+                        <td className="p-3 text-zinc-200">{p.valor}</td>
+                        <td className="p-3">{p.destino ? <span className="text-zinc-400">{p.destino === 'app' ? 'celular do cliente' : p.destino}</span> : <span className="text-yellow-400">sem e-mail cadastrado</span>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* ==================== HISTÓRICO ==================== */}
+      <Card className="bg-zinc-900/40 backdrop-blur border border-zinc-900">
+        <CardHeader className="border-b border-zinc-900/85 pb-4">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <CardTitle className="text-xs uppercase font-mono tracking-wide text-zinc-400 flex items-center gap-2">
+              <History className="w-4 h-4 text-emerald-400" />
+              Últimos envios
+            </CardTitle>
+            {resumo30d && (
+              <div className="flex items-center gap-3 text-[10px] font-mono uppercase">
+                <span className="text-emerald-400">{resumo30d.enviados} enviados</span>
+                <span className="text-yellow-400">{resumo30d.semDestino} sem contato</span>
+                <span className="text-red-400">{resumo30d.erros} erros</span>
+                <span className="text-zinc-500">· últimos 30 dias</span>
+              </div>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          {envios.length === 0 ? (
+            <p className="text-xs font-mono text-zinc-500 p-6 text-center">Nenhum envio ainda. Os envios aparecem aqui depois que a régua rodar (todo dia às 08:30).</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs font-mono">
+                <thead><tr className="border-b border-zinc-900/50 text-[10px] uppercase text-zinc-500">
+                  <th className="text-left p-3">Data</th><th className="text-left p-3">Cliente</th><th className="text-left p-3">Canal</th>
+                  <th className="text-left p-3">Etapa</th><th className="text-left p-3">Status</th>
+                </tr></thead>
+                <tbody>
+                  {envios.map((e) => {
+                    const st = statusEnvio[e.status] || statusEnvio.enviando;
+                    const et = e.billing_rule_steps;
+                    return (
+                      <tr key={e.id} className="border-b border-zinc-900/50 align-top">
+                        <td className="p-3 text-zinc-400 whitespace-nowrap">{new Date(e.enviado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</td>
+                        <td className="p-3 text-zinc-200">{e.clientes?.nome || '—'}</td>
+                        <td className="p-3">{e.canal === 'email' ? <span title={e.destino || ''}>E-mail</span> : 'App'}</td>
+                        <td className="p-3 text-zinc-400">{et ? `${et.days_offset}d ${et.step_type === 'before' ? 'antes' : 'depois'}` : '—'}</td>
+                        <td className="p-3">
+                          <span className={`text-[9px] px-1.5 py-0.5 rounded border ${st.cls}`}>{st.label}</span>
+                          {e.erro && <p className="text-[10px] text-zinc-500 mt-1 max-w-[320px]">{e.erro}</p>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* ==================== MODAL TESTE ==================== */}
+      {testStep && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl w-full max-w-lg shadow-2xl">
+            <div className="flex items-center justify-between p-5 border-b border-zinc-800">
+              <div>
+                <h3 className="text-sm font-mono font-bold text-zinc-100 uppercase">Testar etapa</h3>
+                <p className="text-[10px] font-mono text-zinc-500 mt-0.5">
+                  {testStep.days_offset} {testStep.days_offset === 1 ? 'dia' : 'dias'} {testStep.step_type === 'after' ? 'após' : 'antes'} · {canalInfo(testStep.channel).label} · dados de exemplo (Maria, R$ 99,90)
+                </p>
+              </div>
+              <button onClick={() => setTestStep(null)} className="text-zinc-500 hover:text-zinc-300"><X className="w-5 h-5" /></button>
+            </div>
+            <div className="p-5 space-y-5">
+              {canaisDoTeste(testStep.channel).includes('email') && (
+                <div>
+                  <label className="text-[10px] font-mono uppercase text-zinc-500 mb-1 block">Enviar e-mail de teste para</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="email"
+                      value={testEmail}
+                      onChange={(e) => setTestEmail(e.target.value)}
+                      placeholder="seuemail@gmail.com"
+                      className="flex-1 px-3 py-2 bg-black/50 border border-zinc-800 rounded-lg text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+                    />
+                    <button
+                      onClick={() => enviarTeste('email')}
+                      disabled={!!testando}
+                      className="flex items-center gap-1.5 px-3 py-2 bg-emerald-500 hover:bg-emerald-400 text-black rounded-lg font-mono font-bold uppercase text-[10px] disabled:opacity-50"
+                    >
+                      {testando === 'email' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
+                      Enviar
+                    </button>
+                  </div>
+                </div>
+              )}
+              {canaisDoTeste(testStep.channel).includes('app') && (
+                <div>
+                  <label className="text-[10px] font-mono uppercase text-zinc-500 mb-1 block">CPF/CNPJ de um cliente com o app instalado</label>
+                  <div className="flex gap-2">
+                    <input
+                      value={testCpf}
+                      onChange={(e) => setTestCpf(e.target.value)}
+                      placeholder="000.000.000-00"
+                      className="flex-1 px-3 py-2 bg-black/50 border border-zinc-800 rounded-lg text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+                    />
+                    <button
+                      onClick={() => enviarTeste('app')}
+                      disabled={!!testando}
+                      className="flex items-center gap-1.5 px-3 py-2 bg-emerald-500 hover:bg-emerald-400 text-black rounded-lg font-mono font-bold uppercase text-[10px] disabled:opacity-50"
+                    >
+                      {testando === 'app' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Smartphone className="w-3.5 h-3.5" />}
+                      Enviar
+                    </button>
+                  </div>
+                  <p className="text-[10px] font-mono text-zinc-500 mt-1">Dica: use o seu próprio CPF cadastrado como cliente e o app aberto no seu celular.</p>
+                </div>
+              )}
+              {testResult && (
+                <div className={`p-3 rounded-xl border text-xs font-mono flex items-start gap-2 ${testResult.ok ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-red-500/10 border-red-500/30 text-red-400'}`}>
+                  {testResult.ok ? <Check className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
+                  <span className="break-words min-w-0">{testResult.texto}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ==================== MODAL NOVA ETAPA ==================== */}
       {showAddForm && (
@@ -522,21 +791,30 @@ export default function ReguaCobrancaPage() {
               <div>
                 <label className="text-[10px] font-mono uppercase text-zinc-500 mb-1 block">Canal</label>
                 <div className="grid grid-cols-3 gap-2">
-                  {Object.entries(channelConfig).map(([key, ch]) => (
+                  {(Object.entries(channelConfig) as [Canal, typeof channelConfig[Canal]][]).map(([key, ch]) => (
                     <button
                       key={key}
-                      onClick={() => setNewStep({ ...newStep, channel: key as any })}
-                      className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-mono transition-all ${
-                        newStep.channel === key
-                          ? ch.bg + ' ' + ch.color
-                          : 'border-zinc-800 text-zinc-500 hover:border-zinc-700'
+                      type="button"
+                      disabled={ch.emBreve}
+                      onClick={() => !ch.emBreve && setNewStep({ ...newStep, channel: key })}
+                      title={ch.desc}
+                      className={`relative flex flex-col items-center justify-center gap-1 px-2 py-2.5 rounded-lg border text-xs font-mono transition-all ${
+                        ch.emBreve
+                          ? 'border-zinc-800 text-zinc-600 cursor-not-allowed opacity-60'
+                          : newStep.channel === key
+                            ? ch.bg + ' ' + ch.color
+                            : 'border-zinc-800 text-zinc-500 hover:border-zinc-700'
                       }`}
                     >
                       <ch.icon className="w-3.5 h-3.5" />
                       {ch.label}
+                      {ch.emBreve && (
+                        <span className="text-[8px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">Em breve</span>
+                      )}
                     </button>
                   ))}
                 </div>
+                <p className="text-[10px] font-mono text-zinc-500 mt-1.5">{canalInfo(newStep.channel).desc}</p>
               </div>
               <div>
                 <label className="text-[10px] font-mono uppercase text-zinc-500 mb-1 block">Mensagem</label>
@@ -594,6 +872,7 @@ function StepCard({
   onToggle,
   onUpdate,
   onDelete,
+  onTest,
 }: {
   step: Step;
   editing: boolean;
@@ -602,8 +881,9 @@ function StepCard({
   onToggle: (enabled: boolean) => void;
   onUpdate: (updates: Partial<Step>) => void;
   onDelete: () => void;
+  onTest: () => void;
 }) {
-  const ch = channelConfig[step.channel] || channelConfig.whatsapp;
+  const ch = canalInfo(step.channel);
   const Icon = ch.icon;
   const isAfter = step.step_type === 'after';
 
@@ -661,9 +941,11 @@ function StepCard({
                     onChange={(e) => setEditChannel(e.target.value as any)}
                     className="w-full px-3 py-1.5 bg-black/50 border border-zinc-800 rounded-lg text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
                   >
-                    <option value="whatsapp">WhatsApp</option>
                     <option value="email">E-mail</option>
-                    <option value="sms">SMS</option>
+                    <option value="app">App (notificação)</option>
+                    <option value="email_app">E-mail + App</option>
+                    <option value="whatsapp" disabled>WhatsApp (em breve)</option>
+                    <option value="sms" disabled>SMS (em breve)</option>
                   </select>
                 </div>
               </div>
@@ -710,6 +992,14 @@ function StepCard({
         {/* Ações */}
         {!editing && (
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={onTest}
+              className="flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-zinc-800 text-zinc-500 hover:text-emerald-400 transition-colors text-[10px] font-mono uppercase"
+              title="Enviar um teste desta etapa"
+            >
+              <Send className="w-3.5 h-3.5" />
+              Testar
+            </button>
             <button
               onClick={onEdit}
               className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-600 hover:text-zinc-300 transition-colors"

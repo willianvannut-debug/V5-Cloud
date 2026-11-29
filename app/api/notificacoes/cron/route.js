@@ -1,9 +1,12 @@
 // app/api/notificacoes/cron/route.js
 // Roda todo dia às 11:00 UTC (08:00 de Brasília) pelo Vercel Cron (vercel.json).
 // Avisa o cliente pelo app: 3 dias antes, na véspera, no dia e 1 dia depois do vencimento.
+// Só vale para provedores SEM régua de cobrança ativa — quem tem régua ativa é atendido
+// por /api/cron/regua-cobranca, com as etapas que o próprio provedor configurou.
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { STATUS_EM_ABERTO, soDigitos } from '@/lib/faturas-status';
+import { empresasComReguaAtiva } from '@/lib/regua/engine';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -76,6 +79,7 @@ export async function GET(req) {
   try {
     let totalEnviados = 0;
     const resumo = {};
+    const comRegua = await empresasComReguaAtiva(supabase);
 
     for (const regra of REGRAS) {
       const { data: faturas, error } = await supabase
@@ -87,6 +91,7 @@ export async function GET(req) {
 
       let enviados = 0;
       for (const f of faturas || []) {
+        if (comRegua.has(f.empresa_id)) continue;
         const cliente = await resolverCliente(f);
         if (!cliente) continue;
         const nome = (cliente.nome || 'Cliente').split(' ')[0];

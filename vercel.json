@@ -11,6 +11,10 @@
     {
       "path": "/api/cron/desbloqueio-automatico",
       "schedule": "0 */2 * * *"
+    },
+    {
+      "path": "/api/cron/regua-cobranca",
+      "schedule": "30 11 * * *"
     }
   ]
 }
