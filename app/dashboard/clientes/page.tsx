@@ -210,8 +210,8 @@ export default function ClientesPage() {
   // ==========================
   // CARREGAR CLIENTES (via API server-side — seguro)
   // ==========================
-  const carregarClientes = useCallback(async () => {
-    setCarregando(true);
+  const carregarClientes = useCallback(async (silencioso = false) => {
+    if (!silencioso) setCarregando(true);
     try {
       const params = new URLSearchParams();
       if (empresa?.id) params.set('empresa_id', empresa.id);
@@ -246,7 +246,7 @@ export default function ClientesPage() {
     } catch (erro) {
       console.error('Erro ao carregar clientes:', erro);
     } finally {
-      setCarregando(false);
+      if (!silencioso) setCarregando(false);
     }
   }, [empresa?.id, busca, filtroStatus, paginaAtual]);
 
@@ -279,11 +279,16 @@ export default function ClientesPage() {
     carregarSemPppoe();
   }, [carregarSemPppoe]);
 
-  // Atualiza a lista a cada 25s
+  // Atualiza a lista a cada 25s em segundo plano (sem spinner, sem perder a rolagem).
+  // Pausa com formulário/modal aberto ou com a aba do navegador oculta.
   useEffect(() => {
-    const t = setInterval(() => { carregarClientes(); }, 25000);
+    if (modalAberto || modalVisualizacao) return;
+    const t = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      carregarClientes(true);
+    }, 25000);
     return () => clearInterval(t);
-  }, [carregarClientes]);
+  }, [carregarClientes, modalAberto, modalVisualizacao]);
 
   // ==========================
   // BUSCAR CEP (ViaCEP)

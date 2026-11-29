@@ -145,7 +145,10 @@ export default function ClienteDetalhePage({
   // Atualiza o cliente a cada 15s (enquanto não está editando o formulário)
   useEffect(() => {
     if (!clienteId || editando) return;
-    const t = setInterval(() => { carregarCliente(true); }, 15000);
+    const t = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      carregarCliente(true);
+    }, 15000);
     return () => clearInterval(t);
   }, [clienteId, editando, carregarCliente]);
 
