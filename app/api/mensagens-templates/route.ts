@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
 import { jwtVerify } from 'jose';
 import { createClient } from '@supabase/supabase-js';
 
-const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET || 'segredo_padrao_v5');
+const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET_KEY);
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL || '',
@@ -24,11 +23,10 @@ Em caso de duvidas, entre em contato.
 Obrigado! 🙏`;
 
 async function getEmpresaId(request: NextRequest) {
-  const cookieStore = await cookies();
-  const token = cookieStore.get('v5_session')?.value;
-  if (!token) return null;
+  const cookieSessao = request.cookies.get('v5_session');
+  if (!cookieSessao?.value) return null;
   try {
-    const { payload } = await jwtVerify(token, JWT_SECRET);
+    const { payload } = await jwtVerify(cookieSessao.value, JWT_SECRET);
     return (payload as any).empresaId as string;
   } catch {
     return null;
@@ -73,7 +71,7 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ erro: 'Template é obrigatório' }, { status: 400 });
   }
 
-  const { data, error } = await supabaseAdmin
+  const { error } = await supabaseAdmin
     .from('mensagens_templates')
     .upsert(
       {
@@ -83,13 +81,12 @@ export async function PUT(request: NextRequest) {
         updated_at: new Date().toISOString()
       },
       { onConflict: 'empresa_id,tipo' }
-    )
-    .select()
-    .single();
+    );
 
   if (error) {
+    console.error('Erro upsert mensagens_templates:', error);
     return NextResponse.json({ erro: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ sucesso: true, data });
+  return NextResponse.json({ sucesso: true });
 }
