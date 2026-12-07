@@ -1,10 +1,22 @@
+// ================================================================================
+// 💳 ROTA DE CHECKOUT — CRIA SESSÃO DO STRIPE
+// app/api/checkout/route.ts
+// ✅ Proteção contra assinatura dupla: reutiliza customer existente
+// ================================================================================
+
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
+import { createClient } from '@supabase/supabase-js';
 import { ehChavePlano, precoEmCentavos, PLANOS_V5 } from '@/lib/planos-v5';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
   apiVersion: '2024-06-20',
 });
+
+const supabaseAdmin = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL || '',
+  process.env.SUPABASE_SERVICE_ROLE_KEY || ''
+);
 
 export async function POST(req: Request) {
   try {
@@ -35,9 +47,26 @@ export async function POST(req: Request) {
 
     const cancelUrl = `${baseUrl}/planos?pagamento=cancelado`;
 
-    const session = await stripe.checkout.sessions.create({
+    // ✅ PROTEÇÃO CONTRA ASSINATURA DUPLA:
+    // Se a empresa já tem stripe_customer_id, reutiliza o customer existente
+    // Isso evita criar um customer novo e ter duas assinaturas separadas
+    let stripeCustomerId: string | undefined = undefined;
+
+    if (empresaId) {
+      const { data: empresa } = await supabaseAdmin
+        .from('empresas')
+        .select('stripe_customer_id')
+        .eq('id', empresaId)
+        .single();
+
+      if (empresa?.stripe_customer_id) {
+        stripeCustomerId = empresa.stripe_customer_id;
+        console.log(`🔗 [CHECKOUT] Reutilizando customer existente: ${stripeCustomerId}`);
+      }
+    }
+
+    const sessionConfig: any = {
       payment_method_types: ['card'],
-      customer_email: email || undefined,
       line_items: [
         {
           price_data: {
@@ -59,7 +88,17 @@ export async function POST(req: Request) {
       },
       success_url: successUrl,
       cancel_url: cancelUrl,
-    });
+    };
+
+    // Se já tem customer no Stripe, usa ele (evita duplicar)
+    // Se não, usa o email para o Stripe criar um novo
+    if (stripeCustomerId) {
+      sessionConfig.customer = stripeCustomerId;
+    } else {
+      sessionConfig.customer_email = email || undefined;
+    }
+
+    const session = await stripe.checkout.sessions.create(sessionConfig);
 
     return NextResponse.json({ url: session.url });
 

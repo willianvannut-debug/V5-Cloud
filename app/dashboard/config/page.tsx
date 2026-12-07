@@ -253,12 +253,26 @@ export default function ConfiguracoesPage() {
       inputLat !== latAtual ||
       inputLon !== lonAtual ||
       JSON.stringify(listaPlanos) !== JSON.stringify(planos || []) ||
-      JSON.stringify(listaFuncionarios) !== JSON.stringify(funcionarios || [])
+      JSON.stringify(listaFuncionarios) !== JSON.stringify(funcionarios || []) ||
+      // Dados PJ
+      inputCnpj !== cnpjBanco ||
+      inputRazaoSocial !== razaoSocialBanco ||
+      inputNomeFantasia !== nomeFantasiaBanco ||
+      inputInscricaoEstadual !== inscricaoEstadualBanco ||
+      inputResponsavelNome !== responsavelNomeBanco ||
+      inputResponsavelCpf !== responsavelCpfBanco ||
+      inputCidadePj !== cidadePjBanco ||
+      inputEstadoPj !== estadoPjBanco
     );
   }, [
-    inputNome, inputTelefone, inputEmailEmpresa, inputUsuario, inputCep, 
+    inputNome, inputTelefone, inputEmailEmpresa, inputUsuario, inputCep,
     inputEnderecoLoja, inputLat, inputLon, listaPlanos, listaFuncionarios,
-    nomeProvedor, telefone, emailEmpresa, nomeUsuario, cepBanco, cidadeAtual, latAtual, lonAtual, planos, funcionarios
+    nomeProvedor, telefone, emailEmpresa, nomeUsuario, cepBanco, cidadeAtual, latAtual, lonAtual, planos, funcionarios,
+    // Dados PJ
+    inputCnpj, inputRazaoSocial, inputNomeFantasia, inputInscricaoEstadual,
+    inputResponsavelNome, inputResponsavelCpf, inputCidadePj, inputEstadoPj,
+    cnpjBanco, razaoSocialBanco, nomeFantasiaBanco, inscricaoEstadualBanco,
+    responsavelNomeBanco, responsavelCpfBanco, cidadePjBanco, estadoPjBanco
   ]);
 
   useEffect(() => {
@@ -794,100 +808,84 @@ export default function ConfiguracoesPage() {
          
         {userRole === 'gerente' && (
           <>
-            {/* EMPRESA & LOCALIZAÇÃO DA LOJA (BLOQUEADO COM CADEADO VERMELHO) */}
-            <Card className="border border-red-500/30 bg-zinc-900/40 backdrop-blur relative overflow-hidden">
-              <div className="absolute top-0 left-0 right-0 h-1 bg-red-500/50"></div>
-              <CardHeader className="border-b border-zinc-900/85 pb-4 flex flex-row items-center justify-between">
-                <CardTitle className="text-xs uppercase font-mono tracking-wide text-zinc-300 flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-emerald-400" /> Configurações Iniciais da Empresa & Localização Base
+            {/* EMPRESA & LOCALIZAÇÃO DA LOJA */}
+            <Card className="border border-zinc-900 bg-zinc-900/40 backdrop-blur">
+              <CardHeader className="border-b border-zinc-900/85 pb-4">
+                <CardTitle className="text-xs uppercase font-mono tracking-wide text-zinc-400 flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-emerald-400" /> Dados da Empresa & Localização
                 </CardTitle>
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-[10px] font-mono font-bold uppercase tracking-wider">
-                  <LockKeyhole className="w-3.5 h-3.5 text-red-500" /> Protegido por Cadeado
-                </div>
               </CardHeader>
               <CardContent className="p-5 space-y-4">
-                <div className="p-3 bg-red-500/5 border border-red-500/20 rounded-xl text-[11px] font-mono text-zinc-400 leading-relaxed flex items-start gap-2.5">
-                  <span className="text-red-400 text-base">🔒</span>
-                  <div>
-                    <strong className="text-red-400 uppercase">Informações Bloqueadas:</strong> Os dados cadastrais da empresa (Nome, WhatsApp, E-mail, CEP e Localização) estão protegidos contra alterações frequentes. Caso necessite de alteração, por favor abra um ticket de suporte com a administração.
-                  </div>
-                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-mono uppercase text-zinc-400 flex items-center justify-between">
-                      <span>Nome da Empresa</span>
-                      <LockKeyhole className="w-3 h-3 text-red-500" />
-                    </label>
-                    <input 
+                    <label className="text-xs font-mono uppercase text-zinc-400">Nome da Empresa</label>
+                    <input
                       type="text"
                       value={inputNome}
-                      disabled
-                      className="w-full bg-black/80 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-400 font-mono cursor-not-allowed select-none"
+                      onChange={(e) => setInputNome(e.target.value)}
+                      placeholder="Nome do provedor"
+                      className="w-full bg-black/50 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 transition-colors"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-xs font-mono uppercase text-zinc-400 flex items-center justify-between">
+                    <label className="text-xs font-mono uppercase text-zinc-400">
                       <span className="flex items-center gap-1"><Phone className="w-3.5 h-3.5 text-zinc-500" /> Telefone / WhatsApp</span>
-                      <LockKeyhole className="w-3 h-3 text-red-500" />
                     </label>
-                    <input 
+                    <input
                       type="text"
                       value={inputTelefone}
-                      disabled
-                      className="w-full bg-black/80 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-400 font-mono cursor-not-allowed select-none"
+                      onChange={(e) => setInputTelefone(e.target.value)}
+                      placeholder="(00) 00000-0000"
+                      className="w-full bg-black/50 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 transition-colors"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-xs font-mono uppercase text-zinc-400 flex items-center justify-between">
+                    <label className="text-xs font-mono uppercase text-zinc-400">
                       <span className="flex items-center gap-1"><Mail className="w-3.5 h-3.5 text-zinc-500" /> E-mail de Contato</span>
-                      <LockKeyhole className="w-3 h-3 text-red-500" />
                     </label>
-                    <input 
+                    <input
                       type="email"
                       value={inputEmailEmpresa}
-                      disabled
-                      className="w-full bg-black/80 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-400 font-mono cursor-not-allowed select-none"
+                      onChange={(e) => setInputEmailEmpresa(e.target.value)}
+                      placeholder="contato@provedor.com"
+                      className="w-full bg-black/50 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 transition-colors"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 pt-3 border-t border-zinc-900 items-end">
                   <div className="sm:col-span-3 space-y-1.5">
-                    <label className="text-xs font-mono uppercase text-zinc-400 flex items-center justify-between font-bold">
-                      <span>CEP da Loja</span>
-                      <LockKeyhole className="w-3 h-3 text-red-500" />
-                    </label>
-                    <input 
+                    <label className="text-xs font-mono uppercase text-zinc-400 font-bold">CEP da Loja</label>
+                    <input
                       type="text"
                       value={inputCep}
-                      disabled
-                      className="w-full bg-black/80 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-400 font-mono cursor-not-allowed select-none"
+                      onChange={handleMudancaCepLoja}
+                      placeholder="00000-000"
+                      className="w-full bg-black/50 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 transition-colors"
                     />
                   </div>
 
                   <div className="sm:col-span-6 space-y-1.5">
-                    <label className="text-xs font-mono uppercase text-zinc-400 flex items-center justify-between">
-                      <span>Endereço Completo da Loja</span>
-                      <LockKeyhole className="w-3 h-3 text-red-500" />
-                    </label>
-                    <input 
+                    <label className="text-xs font-mono uppercase text-zinc-400">Endereço Completo da Loja</label>
+                    <input
                       type="text"
                       value={inputEnderecoLoja}
-                      disabled
-                      className="w-full bg-black/80 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-400 font-mono cursor-not-allowed select-none"
+                      onChange={(e) => setInputEnderecoLoja(e.target.value)}
+                      placeholder="Endereço da loja"
+                      className="w-full bg-black/50 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 transition-colors"
                     />
                   </div>
 
                   <div className="sm:col-span-3">
                     <button
                       type="button"
-                      disabled
-                      className="w-full py-2.5 px-3 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-600 font-mono text-xs font-bold uppercase cursor-not-allowed flex items-center justify-center gap-1.5"
+                      onClick={abrirModalMapaEmpresa}
+                      className="w-full py-2.5 px-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20 font-mono text-xs font-bold uppercase transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <LockKeyhole className="w-4 h-4 text-red-500" /> PIN Bloqueado
+                      <Navigation className="w-4 h-4" /> Abrir Mapa
                     </button>
                   </div>
                 </div>

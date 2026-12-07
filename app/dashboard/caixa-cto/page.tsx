@@ -30,20 +30,19 @@ import {
   Square,
   RefreshCw,
   AlertTriangle,
-  Server,
-  FolderKanban,
-  GitBranch,
   Cable,
   CircleDot,
   Link2,
   Unlink,
   ChevronDown,
-  ChevronRight,
   Users,
   Eye,
   BarChart3,
   Layers,
-  Filter
+  Filter,
+  Wrench,
+  Edit3,
+  AlertOctagon
 } from 'lucide-react';
 import { useSettings } from '@/context/SettingsContext';
 import { useAuth } from '@/context/AuthContext';
@@ -110,6 +109,7 @@ interface PortaItem {
   potencia_sinal?: number;
   empresa_id: string;
   cliente_nome?: string;
+  observacoes?: string;
 }
 
 interface CaboItem {
@@ -311,9 +311,6 @@ export default function CaixaCtoPage() {
   const [planoAtual, setPlanoAtual] = useState<string>('');
   const [limiteCustomizado, setLimiteCustomizado] = useState<number | null>(null);
 
-  // === ABA ATIVA ===
-  const [abaAtiva, setAbaAtiva] = useState<'mapa' | 'olts' | 'projetos' | 'hierarquia'>('mapa');
-
   const [listaCtos, setListaCtos] = useState<CtoItemSupabase[]>(() => {
     if (typeof window !== 'undefined') {
       const idDaEmpresa = operador?.empresaId || operador?.empresa_id || empresa?.id || 'padrao';
@@ -388,18 +385,6 @@ export default function CaixaCtoPage() {
   const [ocupacaoMap, setOcupacaoMap] = useState<Record<string, { ocupadas: number; total: number }>>({});
   const [carregandoRede, setCarregandoRede] = useState(false);
 
-  // OLT form
-  const [formOlt, setFormOlt] = useState({ nome: '', marca: '', modelo: '', ip_gerencia: '', localizacao: '', total_pons: 8 });
-  const [editandoOltId, setEditandoOltId] = useState<string | null>(null);
-  const [salvandoOlt, setSalvandoOlt] = useState(false);
-
-  // Projeto form
-  const [formProjeto, setFormProjeto] = useState({ nome: '', descricao: '', cor: '#10b981', responsavel: '' });
-  const [editandoProjetoId, setEditandoProjetoId] = useState<string | null>(null);
-  const [salvandoProjeto, setSalvandoProjeto] = useState(false);
-
-  // Hierarquia
-  const [oltsExpandidas, setOltsExpandidas] = useState<string[]>([]);
 
   // Modal detalhe CTO
   const [modalDetalheCtoAberto, setModalDetalheCtoAberto] = useState(false);
@@ -415,6 +400,14 @@ export default function CaixaCtoPage() {
   const [buscaCliente, setBuscaCliente] = useState('');
   const [resultadosClientes, setResultadosClientes] = useState<any[]>([]);
   const [buscandoClientes, setBuscandoClientes] = useState(false);
+
+  // Editar portas (defeito, trocar tipo splitter)
+  const [modalEditarPorta, setModalEditarPorta] = useState<PortaItem | null>(null);
+  const [obsPortaTemp, setObsPortaTemp] = useState('');
+  const [salvandoPortaEdit, setSalvandoPortaEdit] = useState(false);
+  const [modalTrocarSplitter, setModalTrocarSplitter] = useState<string | null>(null);
+  const [novoTipoSplitter, setNovoTipoSplitter] = useState('1:16');
+  const [trocandoSplitter, setTrocandoSplitter] = useState(false);
 
   const nomeSedeDinamico = empresa?.cidade || settings?.cidadeEmpresa || 'Águas Lindas de Goiás';
   const latEmpresa = empresa?.lat || empresa?.latitude || settings?.latEmpresa || -15.7641;
@@ -669,23 +662,48 @@ export default function CaixaCtoPage() {
     if (!supabase || !idDaEmpresa) return;
     if (!forcar && jaCarregouOcupacaoRef.current) return;
     try {
-      const { data: portas } = await supabase
-        .from('portas_cto')
-        .select('id, splitter_id, status, cliente_id')
-        .eq('empresa_id', idDaEmpresa);
+      // Buscar TODAS as portas com paginação
+      let todasPortas: any[] = [];
+      let rangeInicio = 0;
+      const tamPagina = 1000;
+      let buscarMais = true;
+      while (buscarMais) {
+        const { data } = await supabase
+          .from('portas_cto')
+          .select('id, splitter_id, status, cliente_id')
+          .eq('empresa_id', idDaEmpresa)
+          .range(rangeInicio, rangeInicio + tamPagina - 1);
+        if (data && data.length > 0) {
+          todasPortas = todasPortas.concat(data);
+          rangeInicio += tamPagina;
+          if (data.length < tamPagina) buscarMais = false;
+        } else { buscarMais = false; }
+      }
 
-      const { data: splitters } = await supabase
-        .from('splitters')
-        .select('id, cto_id')
-        .eq('empresa_id', idDaEmpresa);
+      // Buscar TODOS os splitters com paginação
+      let todosSplitters: any[] = [];
+      rangeInicio = 0;
+      buscarMais = true;
+      while (buscarMais) {
+        const { data } = await supabase
+          .from('splitters')
+          .select('id, cto_id')
+          .eq('empresa_id', idDaEmpresa)
+          .range(rangeInicio, rangeInicio + tamPagina - 1);
+        if (data && data.length > 0) {
+          todosSplitters = todosSplitters.concat(data);
+          rangeInicio += tamPagina;
+          if (data.length < tamPagina) buscarMais = false;
+        } else { buscarMais = false; }
+      }
 
-      if (!portas || !splitters) return;
+      if (todasPortas.length === 0 && todosSplitters.length === 0) { setOcupacaoMap({}); jaCarregouOcupacaoRef.current = true; return; }
 
       const splitterToCto: Record<string, string> = {};
-      splitters.forEach(s => { splitterToCto[s.id] = s.cto_id; });
+      todosSplitters.forEach(s => { splitterToCto[s.id] = s.cto_id; });
 
       const mapa: Record<string, { ocupadas: number; total: number }> = {};
-      portas.forEach(p => {
+      todasPortas.forEach(p => {
         const ctoId = splitterToCto[p.splitter_id];
         if (!ctoId) return;
         if (!mapa[ctoId]) mapa[ctoId] = { ocupadas: 0, total: 0 };
@@ -759,6 +777,7 @@ export default function CaixaCtoPage() {
   // ================================================================================
   const handleAdicionarSplitter = async () => {
     if (!ctoDetalhe || !idDaEmpresa) return;
+    if (splittersDetalhe.length > 0) { alert('Esta CTO já possui um splitter.'); return; }
     setSalvandoSplitter(true);
     try {
       const res = await fetch('/api/rede/splitters', {
@@ -843,78 +862,87 @@ export default function CaixaCtoPage() {
   };
 
   // ================================================================================
-  // CRUD OLT
+  // EDITAR PORTA (defeito / observações)
   // ================================================================================
-  const handleSalvarOlt = async () => {
-    if (!formOlt.nome.trim()) return;
-    setSalvandoOlt(true);
+  const handleSalvarPortaEdit = async () => {
+    if (!modalEditarPorta) return;
+    setSalvandoPortaEdit(true);
     try {
-      const method = editandoOltId ? 'PUT' : 'POST';
-      const body = editandoOltId ? { ...formOlt, id: editandoOltId } : formOlt;
-      const res = await fetch('/api/rede/olts', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const temObs = obsPortaTemp.trim().length > 0;
+      const payload: any = {
+        id: modalEditarPorta.id,
+        observacoes: temObs ? obsPortaTemp.trim() : ''
+      };
+      // Só mudar status se a porta NÃO tem cliente vinculado
+      if (!modalEditarPorta.cliente_id) {
+        payload.status = temObs ? 'defeito' : 'livre';
+      }
+      const res = await fetch('/api/rede/portas', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
       const data = await res.json();
-      if (data.sucesso) {
+      if (!data.error) {
         tocarEfeitoSonoro('sucesso');
-        setFormOlt({ nome: '', marca: '', modelo: '', ip_gerencia: '', localizacao: '', total_pons: 8 });
-        setEditandoOltId(null);
-        await buscarDadosRede(true);
+        setModalEditarPorta(null);
+        if (ctoDetalhe) await abrirDetalheCto(ctoDetalhe);
+        await buscarOcupacaoGeral(true);
       } else {
         tocarEfeitoSonoro('erro');
-        alert(data.erro || 'Erro');
       }
     } catch (err) {
       tocarEfeitoSonoro('erro');
     } finally {
-      setSalvandoOlt(false);
+      setSalvandoPortaEdit(false);
     }
   };
 
-  const handleDeletarOlt = async (id: string) => {
-    if (!confirm('Apagar esta OLT?')) return;
+  // ================================================================================
+  // TROCAR TIPO SPLITTER
+  // ================================================================================
+  const handleTrocarTipoSplitter = async () => {
+    if (!modalTrocarSplitter || !ctoDetalhe || !idDaEmpresa) return;
+    setTrocandoSplitter(true);
     try {
-      const res = await fetch('/api/rede/olts', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
-      const data = await res.json();
-      if (data.sucesso) { tocarEfeitoSonoro('sucesso'); await buscarDadosRede(true); }
-      else { tocarEfeitoSonoro('erro'); alert(data.erro || 'Erro'); }
-    } catch (err) { tocarEfeitoSonoro('erro'); }
-  };
+      // Verificar se tem portas ocupadas
+      const portasDeste = portasDetalhe.filter(p => p.splitter_id === modalTrocarSplitter);
+      const temOcupada = portasDeste.some(p => p.status === 'ocupada' || p.cliente_id);
+      if (temOcupada) {
+        tocarEfeitoSonoro('erro');
+        setModalTrocarSplitter(null);
+        setModalResultado({ tipo: 'erro', mensagem: 'Não é possível trocar o tipo do splitter enquanto houver portas ocupadas. Libere todas as portas primeiro.' });
+        setTrocandoSplitter(false);
+        return;
+      }
 
-  // ================================================================================
-  // CRUD PROJETO
-  // ================================================================================
-  const handleSalvarProjeto = async () => {
-    if (!formProjeto.nome.trim()) return;
-    setSalvandoProjeto(true);
-    try {
-      const method = editandoProjetoId ? 'PUT' : 'POST';
-      const body = editandoProjetoId ? { ...formProjeto, id: editandoProjetoId } : formProjeto;
-      const res = await fetch('/api/rede/projetos', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const data = await res.json();
-      if (data.sucesso) {
+      // Deletar splitter antigo
+      const res1 = await fetch(`/api/rede/splitters?id=${modalTrocarSplitter}`, { method: 'DELETE' });
+      const d1 = await res1.json();
+      if (!d1.sucesso) { tocarEfeitoSonoro('erro'); setTrocandoSplitter(false); return; }
+
+      // Criar novo splitter com novo tipo
+      const res2 = await fetch('/api/rede/splitters', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cto_id: ctoDetalhe.id, tipo: novoTipoSplitter })
+      });
+      const d2 = await res2.json();
+      if (d2.sucesso) {
         tocarEfeitoSonoro('sucesso');
-        setFormProjeto({ nome: '', descricao: '', cor: '#10b981', responsavel: '' });
-        setEditandoProjetoId(null);
-        await buscarDadosRede(true);
+        setModalTrocarSplitter(null);
+        await abrirDetalheCto(ctoDetalhe);
+        await buscarOcupacaoGeral(true);
       } else {
         tocarEfeitoSonoro('erro');
-        alert(data.erro || 'Erro');
       }
     } catch (err) {
       tocarEfeitoSonoro('erro');
     } finally {
-      setSalvandoProjeto(false);
+      setTrocandoSplitter(false);
     }
   };
 
-  const handleDeletarProjeto = async (id: string) => {
-    if (!confirm('Apagar este projeto?')) return;
-    try {
-      const res = await fetch('/api/rede/projetos', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
-      const data = await res.json();
-      if (data.sucesso) { tocarEfeitoSonoro('sucesso'); await buscarDadosRede(true); }
-      else { tocarEfeitoSonoro('erro'); alert(data.erro || 'Erro'); }
-    } catch (err) { tocarEfeitoSonoro('erro'); }
-  };
 
   // ================================================================================
   // FUNÇÕES ORIGINAIS PRESERVADAS
@@ -1190,6 +1218,46 @@ export default function CaixaCtoPage() {
     alert(`Empresa atualizada em ${idsSelecionados.length} caixas!`);
   };
 
+  const [gerandoSplittersMassa, setGerandoSplittersMassa] = useState(false);
+  const [popupSplitterMassa, setPopupSplitterMassa] = useState(false);
+  const [modalConfirmSplitter, setModalConfirmSplitter] = useState<{ tipo: string; portas: number } | null>(null);
+  const [modalResultado, setModalResultado] = useState<{ tipo: 'sucesso' | 'erro'; mensagem: string } | null>(null);
+  const tiposSplitter = ['1:2', '1:4', '1:8', '1:16', '1:32', '1:64'];
+
+  const pedirConfirmacaoSplitter = (tipoEscolhido: string) => {
+    setPopupSplitterMassa(false);
+    const portas = parseInt(tipoEscolhido.split(':')[1]) || 16;
+    setModalConfirmSplitter({ tipo: tipoEscolhido, portas });
+  };
+
+  const gerarSplittersEmMassa = async () => {
+    if (!modalConfirmSplitter) return;
+    const { tipo: tipoEscolhido } = modalConfirmSplitter;
+    setModalConfirmSplitter(null);
+    setGerandoSplittersMassa(true);
+    try {
+      const res = await fetch('/api/ctos/gerar-splitters', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tipo: tipoEscolhido }),
+      });
+      const data = await res.json();
+      if (data.sucesso) {
+        tocarEfeitoSonoro('sucesso');
+        setModalResultado({ tipo: 'sucesso', mensagem: data.mensagem });
+        await buscarOcupacaoGeral(true);
+      } else {
+        tocarEfeitoSonoro('erro');
+        setModalResultado({ tipo: 'erro', mensagem: data.erro || 'Erro desconhecido' });
+      }
+    } catch (err) {
+      tocarEfeitoSonoro('erro');
+      setModalResultado({ tipo: 'erro', mensagem: 'Erro ao gerar splitters em massa' });
+    } finally {
+      setGerandoSplittersMassa(false);
+    }
+  };
+
   const aplicarRaioEmMassa = () => {
     if (idsSelecionados.length === 0) return;
     tocarEfeitoSonoro('sucesso');
@@ -1353,6 +1421,28 @@ export default function CaixaCtoPage() {
         </div>
 
         <div className="flex items-center gap-3 flex-wrap">
+          <div className="relative">
+            <button type="button" onClick={() => setPopupSplitterMassa(!popupSplitterMassa)} disabled={gerandoSplittersMassa}
+              className="px-4 py-3 rounded-xl bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 text-xs font-mono font-bold uppercase transition-all flex items-center gap-2 cursor-pointer border border-blue-500/30 disabled:opacity-50">
+              {gerandoSplittersMassa ? <Loader2 className="w-4 h-4 animate-spin" /> : <Layers className="w-4 h-4" />} {gerandoSplittersMassa ? 'Gerando...' : 'Gerar Splitters'}
+              <ChevronDown className="w-3 h-3" />
+            </button>
+            {popupSplitterMassa && (
+              <div className="absolute top-full left-0 mt-2 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl z-50 p-3 min-w-[200px]">
+                <p className="text-[10px] font-mono uppercase text-zinc-500 mb-2 font-bold">Escolha o tipo de splitter</p>
+                <div className="flex flex-col gap-1">
+                  {tiposSplitter.map(tipo => (
+                    <button key={tipo} type="button" onClick={() => pedirConfirmacaoSplitter(tipo)}
+                      className="px-3 py-2 rounded-lg bg-zinc-800 hover:bg-blue-500/20 text-zinc-200 hover:text-blue-400 text-sm font-mono text-left transition-all flex items-center justify-between cursor-pointer border border-transparent hover:border-blue-500/30">
+                      <span>Splitter {tipo}</span>
+                      <span className="text-zinc-500 text-xs">{tipo.split(':')[1]} portas</span>
+                    </button>
+                  ))}
+                </div>
+                <button type="button" onClick={() => setPopupSplitterMassa(false)} className="mt-2 w-full text-center text-xs text-zinc-500 hover:text-zinc-300 cursor-pointer py-1">Cancelar</button>
+              </div>
+            )}
+          </div>
           <button type="button" onClick={() => { buscarCtosDaApi(true); buscarDadosRede(true); buscarOcupacaoGeral(true); }}
             className="px-4 py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-emerald-400 text-xs font-mono font-bold uppercase transition-all flex items-center gap-2 cursor-pointer border border-zinc-700">
             <RefreshCw className="w-4 h-4" /> Atualizar Nuvem
@@ -1389,23 +1479,6 @@ export default function CaixaCtoPage() {
         </div>
       </div>
 
-      {/* ABAS DE NAVEGAÇÃO */}
-      <div className="flex gap-1 bg-zinc-900/60 border border-zinc-800 rounded-xl p-1">
-        {[
-          { id: 'mapa' as const, icon: Globe, label: 'Mapa & CTOs' },
-          { id: 'olts' as const, icon: Server, label: 'OLTs' },
-          { id: 'projetos' as const, icon: FolderKanban, label: 'Projetos' },
-          { id: 'hierarquia' as const, icon: GitBranch, label: 'Hierarquia' },
-        ].map(tab => (
-          <button key={tab.id} type="button" onClick={() => { tocarEfeitoSonoro('clique'); setAbaAtiva(tab.id); }}
-            className={`flex-1 px-4 py-2.5 rounded-lg text-xs font-mono font-bold uppercase transition-all flex items-center justify-center gap-2 cursor-pointer ${
-              abaAtiva === tab.id ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800'
-            }`}>
-            <tab.icon className="w-4 h-4" /> {tab.label}
-          </button>
-        ))}
-      </div>
-
       {/* BARRA DE LICENÇAS */}
       <Card className="border border-zinc-900 bg-zinc-900/40 backdrop-blur">
         <CardContent className="p-6">
@@ -1438,7 +1511,6 @@ export default function CaixaCtoPage() {
       {/* ============================================================ */}
       {/* ABA: MAPA & CTOs */}
       {/* ============================================================ */}
-      {abaAtiva === 'mapa' && (
         <form onSubmit={handleSalvarTudoEmLote} className="space-y-6">
           {/* Import/Export + Raio */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1648,269 +1720,6 @@ export default function CaixaCtoPage() {
             </button>
           </div>
         </form>
-      )}
-
-      {/* ============================================================ */}
-      {/* ABA: OLTs */}
-      {/* ============================================================ */}
-      {abaAtiva === 'olts' && (
-        <div className="space-y-6">
-          <Card className="border border-zinc-900 bg-zinc-900/40">
-            <CardHeader className="border-b border-zinc-900/85 pb-4">
-              <CardTitle className="text-xs uppercase font-mono tracking-wide text-zinc-400 flex items-center gap-2">
-                <Server className="w-4 h-4 text-emerald-400" /> {editandoOltId ? 'Editar OLT' : 'Cadastrar Nova OLT'}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-5">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div className="space-y-1">
-                  <label className="text-[10px] font-mono uppercase text-zinc-500">Nome *</label>
-                  <input type="text" value={formOlt.nome} onChange={e => setFormOlt({ ...formOlt, nome: e.target.value })} placeholder="Ex: OLT-01 Central" className="w-full bg-black/50 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500" />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-mono uppercase text-zinc-500">Marca</label>
-                  <input type="text" value={formOlt.marca} onChange={e => setFormOlt({ ...formOlt, marca: e.target.value })} placeholder="Ex: Huawei, ZTE" className="w-full bg-black/50 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500" />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-mono uppercase text-zinc-500">Modelo</label>
-                  <input type="text" value={formOlt.modelo} onChange={e => setFormOlt({ ...formOlt, modelo: e.target.value })} placeholder="Ex: MA5608T" className="w-full bg-black/50 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500" />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-mono uppercase text-zinc-500">IP Gerência</label>
-                  <input type="text" value={formOlt.ip_gerencia} onChange={e => setFormOlt({ ...formOlt, ip_gerencia: e.target.value })} placeholder="Ex: 10.0.0.1" className="w-full bg-black/50 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500" />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-mono uppercase text-zinc-500">Localização</label>
-                  <input type="text" value={formOlt.localizacao} onChange={e => setFormOlt({ ...formOlt, localizacao: e.target.value })} placeholder="Ex: POP Central" className="w-full bg-black/50 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500" />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-mono uppercase text-zinc-500">Total de PONs</label>
-                  <input type="number" value={formOlt.total_pons} onChange={e => setFormOlt({ ...formOlt, total_pons: Number(e.target.value) })} className="w-full bg-black/50 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500" />
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 mt-4">
-                {editandoOltId && (
-                  <button type="button" onClick={() => { setEditandoOltId(null); setFormOlt({ nome: '', marca: '', modelo: '', ip_gerencia: '', localizacao: '', total_pons: 8 }); }} className="px-4 py-2 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-mono uppercase font-bold cursor-pointer">Cancelar</button>
-                )}
-                <button type="button" onClick={handleSalvarOlt} disabled={salvandoOlt || !formOlt.nome.trim()} className="px-5 py-2 rounded-xl bg-emerald-500 text-black hover:bg-emerald-400 text-xs font-mono uppercase font-bold cursor-pointer flex items-center gap-2 disabled:opacity-50">
-                  {salvandoOlt ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} {editandoOltId ? 'Atualizar' : 'Cadastrar'}
-                </button>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border border-zinc-900 bg-zinc-900/40">
-            <CardHeader className="border-b border-zinc-900/85 pb-4">
-              <CardTitle className="text-xs uppercase font-mono tracking-wide text-zinc-400 flex items-center gap-2">
-                <Server className="w-4 h-4 text-emerald-400" /> OLTs Cadastradas ({listaOlts.length})
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-5 space-y-3">
-              {carregandoRede ? (
-                <div className="p-8 text-center text-emerald-400 font-mono text-xs flex items-center justify-center gap-2"><Loader2 className="w-5 h-5 animate-spin" /> Carregando...</div>
-              ) : listaOlts.length === 0 ? (
-                <div className="p-8 text-center border border-dashed border-zinc-800 rounded-xl text-zinc-500 text-xs font-mono">Nenhuma OLT cadastrada.</div>
-              ) : (
-                listaOlts.map(olt => (
-                  <div key={olt.id} className="p-4 bg-black/40 border border-zinc-900 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-3">
-                    <div className="flex-1 grid grid-cols-2 md:grid-cols-4 gap-2">
-                      <div><span className="text-[10px] font-mono text-zinc-500 uppercase block">Nome</span><span className="text-xs text-white font-mono font-bold">{olt.nome}</span></div>
-                      <div><span className="text-[10px] font-mono text-zinc-500 uppercase block">Marca/Modelo</span><span className="text-xs text-white font-mono">{[olt.marca, olt.modelo].filter(Boolean).join(' ') || '-'}</span></div>
-                      <div><span className="text-[10px] font-mono text-zinc-500 uppercase block">IP</span><span className="text-xs text-emerald-400 font-mono">{olt.ip_gerencia || '-'}</span></div>
-                      <div><span className="text-[10px] font-mono text-zinc-500 uppercase block">PONs</span><span className="text-xs text-white font-mono">{olt.total_pons || '-'}</span></div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button type="button" onClick={() => { setEditandoOltId(olt.id); setFormOlt({ nome: olt.nome, marca: olt.marca || '', modelo: olt.modelo || '', ip_gerencia: olt.ip_gerencia || '', localizacao: olt.localizacao || '', total_pons: olt.total_pons || 8 }); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                        className="p-2 rounded-lg bg-blue-500/10 border border-blue-500/30 text-blue-400 hover:bg-blue-500/20 cursor-pointer"><Eye className="w-4 h-4" /></button>
-                      <button type="button" onClick={() => handleDeletarOlt(olt.id)}
-                        className="p-2 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20 cursor-pointer"><Trash2 className="w-4 h-4" /></button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {/* ============================================================ */}
-      {/* ABA: PROJETOS */}
-      {/* ============================================================ */}
-      {abaAtiva === 'projetos' && (
-        <div className="space-y-6">
-          <Card className="border border-zinc-900 bg-zinc-900/40">
-            <CardHeader className="border-b border-zinc-900/85 pb-4">
-              <CardTitle className="text-xs uppercase font-mono tracking-wide text-zinc-400 flex items-center gap-2">
-                <FolderKanban className="w-4 h-4 text-emerald-400" /> {editandoProjetoId ? 'Editar Projeto' : 'Novo Projeto de Rede'}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-5">
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                <div className="space-y-1">
-                  <label className="text-[10px] font-mono uppercase text-zinc-500">Nome *</label>
-                  <input type="text" value={formProjeto.nome} onChange={e => setFormProjeto({ ...formProjeto, nome: e.target.value })} placeholder="Ex: Expansão Setor Norte" className="w-full bg-black/50 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500" />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-mono uppercase text-zinc-500">Descrição</label>
-                  <input type="text" value={formProjeto.descricao} onChange={e => setFormProjeto({ ...formProjeto, descricao: e.target.value })} placeholder="Detalhes do projeto" className="w-full bg-black/50 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500" />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-mono uppercase text-zinc-500">Responsável</label>
-                  <input type="text" value={formProjeto.responsavel} onChange={e => setFormProjeto({ ...formProjeto, responsavel: e.target.value })} placeholder="Nome do responsável" className="w-full bg-black/50 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500" />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-mono uppercase text-zinc-500">Cor do Projeto</label>
-                  <input type="color" value={formProjeto.cor} onChange={e => setFormProjeto({ ...formProjeto, cor: e.target.value })} className="w-full h-9 bg-black/50 border border-zinc-800 rounded-lg cursor-pointer" />
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 mt-4">
-                {editandoProjetoId && (
-                  <button type="button" onClick={() => { setEditandoProjetoId(null); setFormProjeto({ nome: '', descricao: '', cor: '#10b981', responsavel: '' }); }} className="px-4 py-2 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-mono uppercase font-bold cursor-pointer">Cancelar</button>
-                )}
-                <button type="button" onClick={handleSalvarProjeto} disabled={salvandoProjeto || !formProjeto.nome.trim()} className="px-5 py-2 rounded-xl bg-emerald-500 text-black hover:bg-emerald-400 text-xs font-mono uppercase font-bold cursor-pointer flex items-center gap-2 disabled:opacity-50">
-                  {salvandoProjeto ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} {editandoProjetoId ? 'Atualizar' : 'Criar Projeto'}
-                </button>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border border-zinc-900 bg-zinc-900/40">
-            <CardHeader className="border-b border-zinc-900/85 pb-4">
-              <CardTitle className="text-xs uppercase font-mono tracking-wide text-zinc-400 flex items-center gap-2">
-                <FolderKanban className="w-4 h-4 text-emerald-400" /> Projetos de Rede ({listaProjetos.length})
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-5 space-y-3">
-              {carregandoRede ? (
-                <div className="p-8 text-center text-emerald-400 font-mono text-xs flex items-center justify-center gap-2"><Loader2 className="w-5 h-5 animate-spin" /> Carregando...</div>
-              ) : listaProjetos.length === 0 ? (
-                <div className="p-8 text-center border border-dashed border-zinc-800 rounded-xl text-zinc-500 text-xs font-mono">Nenhum projeto cadastrado.</div>
-              ) : (
-                listaProjetos.map(proj => {
-                  const ctosNoProjeto = listaCtos.filter(c => c.projeto_id === proj.id).length;
-                  const cabosNoProjeto = listaCabos.filter(c => c.projeto_id === proj.id).length;
-                  return (
-                    <div key={proj.id} className="p-4 bg-black/40 border border-zinc-900 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 flex-1">
-                        <div className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: proj.cor || '#10b981' }}></div>
-                        <div className="flex-1 grid grid-cols-2 md:grid-cols-4 gap-2">
-                          <div><span className="text-[10px] font-mono text-zinc-500 uppercase block">Projeto</span><span className="text-xs text-white font-mono font-bold">{proj.nome}</span></div>
-                          <div><span className="text-[10px] font-mono text-zinc-500 uppercase block">Responsável</span><span className="text-xs text-white font-mono">{proj.responsavel || '-'}</span></div>
-                          <div><span className="text-[10px] font-mono text-zinc-500 uppercase block">CTOs</span><span className="text-xs text-emerald-400 font-mono font-bold">{ctosNoProjeto}</span></div>
-                          <div><span className="text-[10px] font-mono text-zinc-500 uppercase block">Cabos</span><span className="text-xs text-emerald-400 font-mono font-bold">{cabosNoProjeto}</span></div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button type="button" onClick={() => { setEditandoProjetoId(proj.id); setFormProjeto({ nome: proj.nome, descricao: proj.descricao || '', cor: proj.cor || '#10b981', responsavel: proj.responsavel || '' }); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                          className="p-2 rounded-lg bg-blue-500/10 border border-blue-500/30 text-blue-400 hover:bg-blue-500/20 cursor-pointer"><Eye className="w-4 h-4" /></button>
-                        <button type="button" onClick={() => handleDeletarProjeto(proj.id)}
-                          className="p-2 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20 cursor-pointer"><Trash2 className="w-4 h-4" /></button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {/* ============================================================ */}
-      {/* ABA: HIERARQUIA */}
-      {/* ============================================================ */}
-      {abaAtiva === 'hierarquia' && (
-        <Card className="border border-zinc-900 bg-zinc-900/40">
-          <CardHeader className="border-b border-zinc-900/85 pb-4">
-            <CardTitle className="text-xs uppercase font-mono tracking-wide text-zinc-400 flex items-center gap-2">
-              <GitBranch className="w-4 h-4 text-emerald-400" /> Hierarquia da Rede FTTH
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-5 space-y-4">
-            {carregandoRede ? (
-              <div className="p-8 text-center text-emerald-400 font-mono text-xs flex items-center justify-center gap-2"><Loader2 className="w-5 h-5 animate-spin" /> Carregando hierarquia...</div>
-            ) : (
-              <>
-                {/* OLTs e suas CTOs */}
-                {listaOlts.map(olt => {
-                  const ctosVinculadas = listaCtos.filter(c => c.olt_id === olt.id);
-                  const expandida = oltsExpandidas.includes(olt.id);
-                  return (
-                    <div key={olt.id} className="border border-zinc-800 rounded-xl overflow-hidden">
-                      <button type="button" onClick={() => { tocarEfeitoSonoro('clique'); setOltsExpandidas(prev => prev.includes(olt.id) ? prev.filter(x => x !== olt.id) : [...prev, olt.id]); }}
-                        className="w-full p-4 bg-zinc-900/80 flex items-center justify-between cursor-pointer hover:bg-zinc-800/80 transition-colors">
-                        <div className="flex items-center gap-3">
-                          <Server className="w-5 h-5 text-emerald-400" />
-                          <div className="text-left">
-                            <span className="text-sm text-white font-mono font-bold block">{olt.nome}</span>
-                            <span className="text-[10px] text-zinc-500 font-mono">{[olt.marca, olt.modelo].filter(Boolean).join(' ')} • {olt.ip_gerencia || 'Sem IP'} • {ctosVinculadas.length} CTOs</span>
-                          </div>
-                        </div>
-                        {expandida ? <ChevronDown className="w-4 h-4 text-zinc-500" /> : <ChevronRight className="w-4 h-4 text-zinc-500" />}
-                      </button>
-                      {expandida && (
-                        <div className="p-3 space-y-2 bg-black/30">
-                          {ctosVinculadas.length === 0 ? (
-                            <div className="text-[10px] font-mono text-zinc-600 p-3 text-center">Nenhuma CTO vinculada a esta OLT</div>
-                          ) : (
-                            ctosVinculadas.map(cto => {
-                              const ocup = ocupacaoMap[cto.id];
-                              return (
-                                <div key={cto.id} className="p-3 bg-zinc-900/50 border border-zinc-800 rounded-lg flex items-center justify-between">
-                                  <div className="flex items-center gap-2">
-                                    <div className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: ocup ? corPorOcupacao(ocup.ocupadas, ocup.total) : '#10b981' }}></div>
-                                    <span className="text-xs text-white font-mono font-bold">{cto.identificacao}</span>
-                                    {ocup && <span className="text-[10px] text-zinc-500 font-mono">{labelOcupacao(ocup.ocupadas, ocup.total)}</span>}
-                                  </div>
-                                  <button type="button" onClick={() => abrirDetalheCto(cto)} className="text-[10px] font-mono text-blue-400 hover:text-blue-300 cursor-pointer">Ver portas →</button>
-                                </div>
-                              );
-                            })
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-
-                {/* CTOs órfãs (sem OLT vinculada) */}
-                {(() => {
-                  const ctosOrfas = listaCtos.filter(c => !c.olt_id);
-                  if (ctosOrfas.length === 0) return null;
-                  return (
-                    <div className="border border-zinc-800 rounded-xl overflow-hidden mt-4">
-                      <div className="p-4 bg-yellow-500/5 border-b border-yellow-500/20">
-                        <span className="text-sm text-yellow-400 font-mono font-bold flex items-center gap-2">
-                          <AlertTriangle className="w-4 h-4" /> CTOs sem OLT ({ctosOrfas.length})
-                        </span>
-                      </div>
-                      <div className="p-3 space-y-2 bg-black/30">
-                        {ctosOrfas.slice(0, 20).map(cto => {
-                          const ocup = ocupacaoMap[cto.id];
-                          return (
-                            <div key={cto.id} className="p-3 bg-zinc-900/50 border border-zinc-800 rounded-lg flex items-center justify-between">
-                              <div className="flex items-center gap-2">
-                                <div className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: ocup ? corPorOcupacao(ocup.ocupadas, ocup.total) : '#6b7280' }}></div>
-                                <span className="text-xs text-white font-mono font-bold">{cto.identificacao}</span>
-                                {ocup && <span className="text-[10px] text-zinc-500 font-mono">{labelOcupacao(ocup.ocupadas, ocup.total)}</span>}
-                              </div>
-                              <button type="button" onClick={() => abrirDetalheCto(cto)} className="text-[10px] font-mono text-blue-400 hover:text-blue-300 cursor-pointer">Ver portas →</button>
-                            </div>
-                          );
-                        })}
-                        {ctosOrfas.length > 20 && <div className="text-[10px] font-mono text-zinc-600 text-center p-2">...e mais {ctosOrfas.length - 20} CTOs</div>}
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {listaOlts.length === 0 && listaCtos.length === 0 && (
-                  <div className="p-12 text-center border border-dashed border-zinc-800 rounded-xl text-zinc-500 text-xs font-mono">Cadastre OLTs e CTOs para visualizar a hierarquia da rede.</div>
-                )}
-              </>
-            )}
-          </CardContent>
-        </Card>
-      )}
 
       {/* ============================================================ */}
       {/* MODAIS */}
@@ -2145,8 +1954,8 @@ export default function CaixaCtoPage() {
                 <div className="p-8 text-center text-emerald-400 font-mono text-xs flex items-center justify-center gap-2"><Loader2 className="w-5 h-5 animate-spin" /> Carregando splitters e portas...</div>
               ) : (
                 <>
-                  {/* Adicionar Splitter */}
-                  <div className="bg-black/40 border border-zinc-800 rounded-xl p-4">
+                  {/* Adicionar Splitter — só mostra se não tem nenhum */}
+                  {splittersDetalhe.length === 0 && <div className="bg-black/40 border border-zinc-800 rounded-xl p-4">
                     <h4 className="text-[10px] font-mono uppercase text-zinc-500 mb-3 font-bold">Adicionar Splitter</h4>
                     <div className="flex gap-3 items-end flex-wrap">
                       <div className="space-y-1">
@@ -2168,7 +1977,7 @@ export default function CaixaCtoPage() {
                         {salvandoSplitter ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />} Adicionar
                       </button>
                     </div>
-                  </div>
+                  </div>}
 
                   {/* Splitters e Portas */}
                   {splittersDetalhe.length === 0 ? (
@@ -2177,6 +1986,7 @@ export default function CaixaCtoPage() {
                     splittersDetalhe.map(splitter => {
                       const portasDeste = portasDetalhe.filter(p => p.splitter_id === splitter.id);
                       const ocupadasDeste = portasDeste.filter(p => p.status === 'ocupada' || p.cliente_id).length;
+                      const defeitoDeste = portasDeste.filter(p => p.status === 'defeito').length;
                       return (
                         <div key={splitter.id} className="bg-black/30 border border-zinc-800 rounded-xl p-4 space-y-3">
                           <div className="flex items-center justify-between">
@@ -2184,21 +1994,30 @@ export default function CaixaCtoPage() {
                               <Cable className="w-4 h-4 text-emerald-400" />
                               <span className="text-xs text-white font-mono font-bold">{splitter.nome || 'Splitter'} ({splitter.tipo})</span>
                               <span className="text-[10px] font-mono text-zinc-500">{ocupadasDeste}/{portasDeste.length} ocupadas</span>
+                              {defeitoDeste > 0 && <span className="text-[10px] font-mono text-orange-400">{defeitoDeste} com defeito</span>}
                             </div>
+                            <button type="button" onClick={() => { setModalTrocarSplitter(splitter.id); setNovoTipoSplitter(splitter.tipo); }}
+                              className="text-[10px] font-mono text-blue-400 hover:text-blue-300 cursor-pointer flex items-center gap-1 px-2 py-1 rounded-lg border border-zinc-700 hover:border-blue-500/50 transition-colors">
+                              <Wrench className="w-3 h-3" /> Trocar Tipo
+                            </button>
                           </div>
 
                           <div className="grid grid-cols-4 md:grid-cols-8 gap-2">
                             {portasDeste.map(porta => {
                               const isOcupada = porta.status === 'ocupada' || !!porta.cliente_id;
+                              const isDefeito = porta.status === 'defeito';
                               const isVinculando = portaVinculando === porta.id;
                               return (
-                                <div key={porta.id} className={`relative p-2 rounded-lg border text-center ${isOcupada ? 'bg-red-500/10 border-red-500/30' : 'bg-emerald-500/10 border-emerald-500/30'}`}>
+                                <div key={porta.id} className={`relative p-2 rounded-lg border text-center ${isDefeito ? 'bg-orange-500/10 border-orange-500/30' : isOcupada ? 'bg-red-500/10 border-red-500/30' : 'bg-emerald-500/10 border-emerald-500/30'}`}>
                                   <div className="text-[10px] font-mono font-bold text-zinc-300">P{porta.numero}</div>
-                                  <div className={`w-3 h-3 rounded-full mx-auto mt-1 ${isOcupada ? 'bg-red-500' : 'bg-emerald-500'}`}></div>
+                                  <div className={`w-3 h-3 rounded-full mx-auto mt-1 ${isDefeito ? 'bg-orange-500' : isOcupada ? 'bg-red-500' : 'bg-emerald-500'}`}></div>
+                                  {isDefeito && (
+                                    <div className="text-[7px] font-mono text-orange-400 mt-1 truncate" title={porta.observacoes || 'Defeito'}>⚠ {porta.observacoes || 'Defeito'}</div>
+                                  )}
                                   {isOcupada && porta.cliente_nome && (
                                     <div className="text-[8px] font-mono text-zinc-400 mt-1 truncate" title={porta.cliente_nome}>{porta.cliente_nome}</div>
                                   )}
-                                  <div className="mt-1.5">
+                                  <div className="mt-1.5 flex flex-col items-center gap-0.5">
                                     {isOcupada ? (
                                       <button type="button" onClick={() => handleLiberarPorta(porta.id)} className="text-[8px] font-mono text-red-400 hover:text-red-300 cursor-pointer flex items-center gap-0.5 mx-auto">
                                         <Unlink className="w-2.5 h-2.5" /> Liberar
@@ -2208,6 +2027,10 @@ export default function CaixaCtoPage() {
                                         <Link2 className="w-2.5 h-2.5" /> Vincular
                                       </button>
                                     )}
+                                    <button type="button" onClick={() => { setModalEditarPorta(porta); setObsPortaTemp(porta.observacoes || ''); }}
+                                      className="text-[7px] font-mono text-zinc-500 hover:text-zinc-300 cursor-pointer flex items-center gap-0.5 mx-auto">
+                                      <Edit3 className="w-2 h-2" /> Editar
+                                    </button>
                                   </div>
                                 </div>
                               );
@@ -2250,6 +2073,122 @@ export default function CaixaCtoPage() {
 
             <div className="p-4 border-t border-zinc-800 bg-black/60 rounded-b-2xl flex justify-end">
               <button type="button" onClick={() => { setModalDetalheCtoAberto(false); setCtoDetalhe(null); setPortaVinculando(null); }} className="px-6 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-black rounded-xl text-xs font-mono uppercase font-bold cursor-pointer">Fechar</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Modal de confirmação de splitter em massa */}
+      {modalConfirmSplitter && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[9999] flex items-center justify-center p-4" onClick={() => setModalConfirmSplitter(null)}>
+          <div className="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl max-w-md w-full p-6" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-xl bg-blue-500/20 flex items-center justify-center">
+                <Layers className="w-5 h-5 text-blue-400" />
+              </div>
+              <h3 className="text-lg font-bold text-white">Gerar Splitters em Massa</h3>
+            </div>
+            <p className="text-zinc-400 text-sm mb-6">
+              Isso vai criar um splitter <span className="text-blue-400 font-bold">{modalConfirmSplitter.tipo}</span> (com <span className="text-blue-400 font-bold">{modalConfirmSplitter.portas} portas</span>) em todas as CTOs que ainda não têm splitter. Deseja continuar?
+            </p>
+            <div className="flex gap-3 justify-end">
+              <button type="button" onClick={() => setModalConfirmSplitter(null)}
+                className="px-5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-mono font-bold uppercase cursor-pointer border border-zinc-600 transition-all">
+                Cancelar
+              </button>
+              <button type="button" onClick={gerarSplittersEmMassa}
+                className="px-5 py-2.5 rounded-xl bg-blue-500 hover:bg-blue-400 text-white text-xs font-mono font-bold uppercase cursor-pointer transition-all">
+                Confirmar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de resultado */}
+      {modalResultado && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[9999] flex items-center justify-center p-4" onClick={() => setModalResultado(null)}>
+          <div className="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl max-w-md w-full p-6" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center gap-3 mb-4">
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${modalResultado.tipo === 'sucesso' ? 'bg-emerald-500/20' : 'bg-red-500/20'}`}>
+                {modalResultado.tipo === 'sucesso' ? <CheckCircle2 className="w-5 h-5 text-emerald-400" /> : <AlertTriangle className="w-5 h-5 text-red-400" />}
+              </div>
+              <h3 className={`text-lg font-bold ${modalResultado.tipo === 'sucesso' ? 'text-emerald-400' : 'text-red-400'}`}>
+                {modalResultado.tipo === 'sucesso' ? 'Sucesso!' : 'Erro'}
+              </h3>
+            </div>
+            <p className="text-zinc-300 text-sm mb-6">{modalResultado.mensagem}</p>
+            <div className="flex justify-end">
+              <button type="button" onClick={() => setModalResultado(null)}
+                className={`px-6 py-2.5 rounded-xl text-xs font-mono font-bold uppercase cursor-pointer transition-all ${modalResultado.tipo === 'sucesso' ? 'bg-emerald-500 hover:bg-emerald-400 text-black' : 'bg-red-500 hover:bg-red-400 text-white'}`}>
+                OK
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal editar porta (defeito/observações) */}
+      {modalEditarPorta && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[9999] flex items-center justify-center p-4" onClick={() => setModalEditarPorta(null)}>
+          <div className="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl max-w-md w-full p-6" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-xl bg-orange-500/20 flex items-center justify-center">
+                <Edit3 className="w-5 h-5 text-orange-400" />
+              </div>
+              <h3 className="text-lg font-bold text-white">Editar Porta P{modalEditarPorta.numero}</h3>
+            </div>
+            <div className="space-y-4">
+              <div>
+                <label className="text-xs font-mono text-zinc-400 mb-1 block">Status atual: <span className={`font-bold ${modalEditarPorta.status === 'defeito' ? 'text-orange-400' : modalEditarPorta.status === 'ocupada' ? 'text-red-400' : 'text-emerald-400'}`}>{modalEditarPorta.status}</span></label>
+              </div>
+              <div>
+                <label className="text-xs font-mono text-zinc-400 mb-1 block">Observação (ex: &quot;Porta com defeito&quot;)</label>
+                <input type="text" value={obsPortaTemp} onChange={e => setObsPortaTemp(e.target.value)}
+                  placeholder="Deixe vazio para remover o aviso"
+                  className="w-full bg-black border border-zinc-800 rounded-lg px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-orange-500" />
+                <p className="text-[10px] text-zinc-500 mt-1 font-mono">Se preenchido, a porta ficará com status &quot;defeito&quot; e cor laranja.</p>
+              </div>
+            </div>
+            <div className="flex gap-3 justify-end mt-6">
+              <button type="button" onClick={() => setModalEditarPorta(null)}
+                className="px-5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-mono font-bold uppercase cursor-pointer border border-zinc-600 transition-all">
+                Cancelar
+              </button>
+              <button type="button" onClick={handleSalvarPortaEdit} disabled={salvandoPortaEdit}
+                className="px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-400 text-black text-xs font-mono font-bold uppercase cursor-pointer transition-all flex items-center gap-2 disabled:opacity-50">
+                {salvandoPortaEdit ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} Salvar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal trocar tipo splitter */}
+      {modalTrocarSplitter && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[9999] flex items-center justify-center p-4" onClick={() => setModalTrocarSplitter(null)}>
+          <div className="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl max-w-md w-full p-6" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-xl bg-blue-500/20 flex items-center justify-center">
+                <Wrench className="w-5 h-5 text-blue-400" />
+              </div>
+              <h3 className="text-lg font-bold text-white">Trocar Tipo do Splitter</h3>
+            </div>
+            <p className="text-zinc-400 text-sm mb-4">Selecione o novo tipo. O splitter atual será substituído (apenas se não houver portas ocupadas).</p>
+            <select value={novoTipoSplitter} onChange={e => setNovoTipoSplitter(e.target.value)}
+              className="w-full bg-black border border-zinc-800 rounded-lg px-3 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-blue-500 mb-6">
+              {['1:2', '1:4', '1:8', '1:16', '1:32', '1:64'].map(t => (
+                <option key={t} value={t}>{t} ({t.split(':')[1]} portas)</option>
+              ))}
+            </select>
+            <div className="flex gap-3 justify-end">
+              <button type="button" onClick={() => setModalTrocarSplitter(null)}
+                className="px-5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-mono font-bold uppercase cursor-pointer border border-zinc-600 transition-all">
+                Cancelar
+              </button>
+              <button type="button" onClick={handleTrocarTipoSplitter} disabled={trocandoSplitter}
+                className="px-5 py-2.5 rounded-xl bg-blue-500 hover:bg-blue-400 text-white text-xs font-mono font-bold uppercase cursor-pointer transition-all flex items-center gap-2 disabled:opacity-50">
+                {trocandoSplitter ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wrench className="w-4 h-4" />} Trocar
+              </button>
             </div>
           </div>
         </div>

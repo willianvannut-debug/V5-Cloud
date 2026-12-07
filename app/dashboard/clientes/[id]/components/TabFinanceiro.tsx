@@ -175,9 +175,9 @@ export default function TabFinanceiro({ clienteId, empresa, cliente, editando, f
   // ==========================
   // CARREGAR FATURAS DO BACKEND
   // ==========================
-  const carregarFaturas = useCallback(async (silencioso = false) => {
+  const carregarFaturas = useCallback(async () => {
     if (!clienteId) return;
-    if (!silencioso) setCarregandoFaturas(true);
+    setCarregandoFaturas(true);
     try {
       const result = await financialApi('GET', `/invoices?customerId=${clienteId}&limit=100`);
       setFaturas(result.data || []);
@@ -364,7 +364,7 @@ export default function TabFinanceiro({ clienteId, empresa, cliente, editando, f
   // ==========================
   // ENVIAR WHATSAPP
   // ==========================
-  const enviarWhatsApp = (fatura: any) => {
+  const enviarWhatsApp = async (fatura: any) => {
     const tel = (cliente.whatsapp || cliente.telefone || '').replace(/\D/g, '');
     if (!tel) {
       mostrarErro('Cliente nao possui WhatsApp cadastrado');
@@ -389,24 +389,37 @@ export default function TabFinanceiro({ clienteId, empresa, cliente, editando, f
     }
 
     const desc = fatura.description || '';
-    const appLink = empresa?.codigo_slug
-      ? `https://v5-cloud.vercel.app/download/${empresa.codigo_slug}`
-      : '';
 
-    const templatePadrao =
-      `Olá {nome}!\n\nSegue sua fatura:\n\n📋 {descricao}\n💰 Valor: *{valor}*\n📅 Vencimento: {vencimento}\n💳 Forma: {tipo}{link_pagamento}\n\n📱 Baixe nosso app: {app}\n\nEm caso de duvidas, entre em contato.\nObrigado! 🙏`;
-    const template = empresa?.msg_whatsapp_fatura || templatePadrao;
+    // Buscar template customizado
+    let templateMsg = '';
+    try {
+      const res = await fetch('/api/mensagens-templates?tipo=whatsapp_boleto');
+      const data = await res.json();
+      templateMsg = data.template || '';
+    } catch {}
 
-    const textoFinal = template
-      .replace(/{nome}/g, cliente.nome || '')
-      .replace(/{valor}/g, valor)
-      .replace(/{vencimento}/g, venc)
-      .replace(/{tipo}/g, tipo)
-      .replace(/{descricao}/g, desc)
-      .replace(/{link_pagamento}/g, linkPagamento)
-      .replace(/{app}/g, appLink);
+    let msgFinal = '';
+    if (templateMsg) {
+      msgFinal = templateMsg
+        .replace(/{nome}/g, cliente.nome || '')
+        .replace(/{valor}/g, valor)
+        .replace(/{vencimento}/g, venc)
+        .replace(/{tipo}/g, tipo)
+        .replace(/{descricao}/g, desc)
+        .replace(/{link_pagamento}/g, linkPagamento);
+    } else {
+      msgFinal =
+        `Olá ${cliente.nome}!\n\n` +
+        `Segue sua fatura:\n\n` +
+        `📋 ${desc}\n` +
+        `💰 Valor: *${valor}*\n` +
+        `📅 Vencimento: ${venc}\n` +
+        `💳 Forma: ${tipo}` +
+        linkPagamento +
+        `\n\nEm caso de duvidas, entre em contato.\nObrigado! 🙏`;
+    }
 
-    const msg = encodeURIComponent(textoFinal);
+    const msg = encodeURIComponent(msgFinal);
     window.open(`https://wa.me/55${tel}?text=${msg}`, '_blank');
   };
 

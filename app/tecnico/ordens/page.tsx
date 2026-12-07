@@ -10,7 +10,7 @@ import { useRouter } from 'next/navigation';
 import {
   Wrench, ArrowLeft, Clock, Zap, CheckCircle2, MapPin, Phone,
   User, Users, ChevronRight, Loader2, AlertTriangle, MessageCircle,
-  Navigation, X, Send, WifiOff
+  Navigation, X, Send, WifiOff, Star
 } from 'lucide-react';
 
 interface OS {
@@ -77,6 +77,50 @@ export default function TecnicoOrdensPage() {
   const [abaAtiva, setAbaAtiva] = useState<'hoje' | 'proximas' | 'concluidas'>('hoje');
   const [gpsApp, setGpsApp] = useState('google');
   const [showAvisoDeslocamento, setShowAvisoDeslocamento] = useState(false);
+
+  // ==================== AVALIAÇÃO DO CLIENTE ====================
+  const [showAvaliacaoCliente, setShowAvaliacaoCliente] = useState(false);
+  const [notaCliente, setNotaCliente] = useState(0);
+  const [comentarioCliente, setComentarioCliente] = useState('');
+  const [enviandoAvaliacao, setEnviandoAvaliacao] = useState(false);
+  const [osParaConcluir, setOsParaConcluir] = useState<{ id: string; observacao: string | null } | null>(null);
+
+  const abrirAvaliacaoCliente = (osId: string, obs: string | null) => {
+    setOsParaConcluir({ id: osId, observacao: obs });
+    setNotaCliente(0);
+    setComentarioCliente('');
+    setShowAvaliacaoCliente(true);
+  };
+
+  const concluirComAvaliacao = async () => {
+    if (!osParaConcluir) return;
+    setEnviandoAvaliacao(true);
+    try {
+      // Salvar avaliação do cliente (se deu nota)
+      if (notaCliente > 0) {
+        await fetch('/api/avaliacoes-cliente', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ordem_servico_id: osParaConcluir.id,
+            nota: notaCliente,
+            comentario: comentarioCliente || null,
+          }),
+        });
+      }
+      // Concluir a OS
+      await atualizarOS(osParaConcluir.id, {
+        status: 'concluida',
+        observacoes_tecnico: osParaConcluir.observacao,
+      });
+    } catch (e) {
+      console.error('Erro ao avaliar/concluir:', e);
+    } finally {
+      setEnviandoAvaliacao(false);
+      setShowAvaliacaoCliente(false);
+      setOsParaConcluir(null);
+    }
+  };
 
   // ==================== DETECTOR DE CONEXÃO ====================
   const [online, setOnline] = useState(true);
@@ -529,10 +573,10 @@ export default function TecnicoOrdensPage() {
             </button>
           )}
 
-          {/* PASSO 3: CONCLUIR */}
+          {/* PASSO 3: CONCLUIR → abre avaliação do cliente */}
           {detalhe.status === 'em_execucao' && (
             <button
-              onClick={() => atualizarOS(detalhe.id, { status: 'concluida', observacoes_tecnico: observacao || null })}
+              onClick={() => abrirAvaliacaoCliente(detalhe.id, observacao || null)}
               disabled={atualizando || !online}
               className="w-full bg-emerald-500 hover:bg-emerald-400 text-black font-mono font-bold uppercase text-sm py-4 rounded-xl flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-transform disabled:opacity-50 min-h-[52px]"
             >
@@ -566,6 +610,81 @@ export default function TecnicoOrdensPage() {
                   className="flex-1 bg-purple-500 hover:bg-purple-400 text-white font-mono font-bold uppercase text-xs py-3 rounded-xl disabled:opacity-50 transition-colors"
                 >
                   Entendi, iniciar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL — Avaliação do Cliente (igual Uber) */}
+        {showAvaliacaoCliente && (
+          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
+            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 max-w-sm w-full space-y-5">
+              {/* Header */}
+              <div className="text-center space-y-2">
+                <div className="w-14 h-14 rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mx-auto">
+                  <Star className="w-7 h-7 text-amber-400" />
+                </div>
+                <h3 className="font-mono font-bold uppercase text-sm text-white">Avaliar Cliente</h3>
+                <p className="text-xs text-zinc-400">
+                  Como foi o atendimento com este cliente?
+                </p>
+              </div>
+
+              {/* Estrelas */}
+              <div className="flex justify-center gap-3">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    onClick={() => setNotaCliente(n)}
+                    className="cursor-pointer transition-transform active:scale-90 p-1"
+                  >
+                    <Star
+                      className={`w-9 h-9 transition-colors ${
+                        n <= notaCliente
+                          ? 'text-amber-400 fill-amber-400'
+                          : 'text-zinc-700'
+                      }`}
+                    />
+                  </button>
+                ))}
+              </div>
+
+              {/* Label da nota */}
+              {notaCliente > 0 && (
+                <p className="text-center text-xs font-mono text-amber-400">
+                  {notaCliente === 1 && 'Muito ruim'}
+                  {notaCliente === 2 && 'Ruim'}
+                  {notaCliente === 3 && 'Regular'}
+                  {notaCliente === 4 && 'Bom'}
+                  {notaCliente === 5 && 'Excelente'}
+                </p>
+              )}
+
+              {/* Comentário */}
+              <textarea
+                value={comentarioCliente}
+                onChange={(e) => setComentarioCliente(e.target.value)}
+                placeholder="Comentário (opcional)..."
+                rows={3}
+                className="w-full bg-black/40 border border-zinc-800 rounded-xl px-4 py-3 text-sm text-white placeholder-zinc-600 resize-none focus:outline-none focus:border-zinc-600"
+              />
+
+              {/* Botões */}
+              <div className="flex gap-2">
+                <button
+                  onClick={concluirComAvaliacao}
+                  disabled={enviandoAvaliacao}
+                  className="flex-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-mono font-bold uppercase text-xs py-3 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {enviandoAvaliacao ? 'Enviando...' : 'Pular'}
+                </button>
+                <button
+                  onClick={concluirComAvaliacao}
+                  disabled={notaCliente === 0 || enviandoAvaliacao}
+                  className="flex-1 bg-emerald-500 hover:bg-emerald-400 text-black font-mono font-bold uppercase text-xs py-3 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {enviandoAvaliacao ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : 'Avaliar e Concluir'}
                 </button>
               </div>
             </div>

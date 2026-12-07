@@ -60,22 +60,38 @@ export async function POST(request: NextRequest) {
        return NextResponse.json({ sucesso: false, mensagem: 'Cliente Stripe não encontrado para esta empresa.' }, { status: 404 });
     }
 
-    // 4. Buscar a assinatura ATUAL do cliente no Stripe
+    // 4. Buscar TODAS as assinaturas ativas do cliente no Stripe
     const subscriptions = await stripe.subscriptions.list({
       customer: empresa.stripe_customer_id,
       status: 'active',
-      limit: 1,
+      limit: 20,
     });
 
     if (subscriptions.data.length === 0) {
       return NextResponse.json({ sucesso: false, mensagem: 'Nenhuma assinatura ativa encontrada no Stripe para fazer upgrade.' }, { status: 404 });
     }
 
-    const subscriptionAtual = subscriptions.data[0];
-    const itemDaAssinatura = subscriptionAtual.items.data[0];
+    // Separa a assinatura principal (plano) da assinatura do addon iframe
+    const ID_PRECO_IFRAME = process.env.STRIPE_IFRAME_PRICE_ID || process.env.STRIPE_PRICE_ADDON_IFRAME || '';
+
+    let subscriptionPrincipal = subscriptions.data[0];
+    const assinaturasAddon: typeof subscriptions.data = [];
+
+    for (const sub of subscriptions.data) {
+      const ehAddonIframe = sub.items.data.some(
+        (item) => item.price.id === ID_PRECO_IFRAME
+      );
+      if (ehAddonIframe) {
+        assinaturasAddon.push(sub);
+      } else {
+        subscriptionPrincipal = sub;
+      }
+    }
+
+    const itemDaAssinatura = subscriptionPrincipal.items.data[0];
 
     // 5. Fazer o Upgrade no Stripe com Pró-rata automático!
-    const updatedSubscription = await stripe.subscriptions.update(subscriptionAtual.id, {
+    const updatedSubscription = await stripe.subscriptions.update(subscriptionPrincipal.id, {
       items: [
         {
           id: itemDaAssinatura.id, // ID do item atual que vamos substituir
@@ -83,20 +99,33 @@ export async function POST(request: NextRequest) {
         },
       ],
       // 🚀 A MÁGICA ESTÁ AQUI: Cria o crédito dos dias não usados do plano anterior!
-      proration_behavior: 'create_prorations', 
+      proration_behavior: 'create_prorations',
     });
 
     // 6. Atualizar o plano E AS PERMISSÕES DO ADDON no Supabase imediatamente
     const planoLimpo = novo_plano.toLowerCase();
-    
-    // O addon do iframe só é liberado para Pro, Scale e Enterprise
+
+    // No Scale e Enterprise, o iframe já está incluso no plano
     const liberaAddon = planoLimpo === 'pro' || planoLimpo === 'scale' || planoLimpo === 'enterprise';
+
+    // ✅ PROTEÇÃO: Se vai para Scale ou Enterprise, cancela o addon iframe pago
+    // No Scale/Enterprise o iframe é gratuito — não pode cobrar os dois
+    if (planoLimpo === 'scale' || planoLimpo === 'enterprise') {
+      for (const addonSub of assinaturasAddon) {
+        try {
+          await stripe.subscriptions.cancel(addonSub.id);
+          console.log(`🗑️ [UPGRADE] Addon iframe cancelado (${addonSub.id}) — já incluso no plano ${planoLimpo.toUpperCase()}`);
+        } catch (cancelErr: any) {
+          console.error(`⚠️ Erro ao cancelar addon iframe: ${cancelErr.message}`);
+        }
+      }
+    }
 
     await supabaseAdmin
       .from('empresas')
-      .update({ 
+      .update({
         plano: planoLimpo,
-        addon_iframe: liberaAddon 
+        addon_iframe: liberaAddon
       })
       .eq('id', empresaId);
 

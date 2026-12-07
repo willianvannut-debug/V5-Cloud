@@ -6,64 +6,44 @@
 "use client"
 import React, { useEffect } from 'react';
 import { Sidebar } from "@/components/Sidebar";
+import { TrialBanner } from "@/components/TrialBanner";
 import { AppProvider } from "@/context/AppContext";
 import { SettingsProvider } from "@/context/SettingsContext";
 import { useRouter } from 'next/navigation';
+import { createClient } from '@supabase/supabase-js';
 import { playSound } from '@/lib/sound';
-import { painelApi } from '@/lib/painel-api';
-import { ThemeProvider } from '@/context/ThemeContext';
-import { ToleranciaPlano } from '@/components/ToleranciaPlano';
-import { CadastroPJObrigatorio } from '@/components/CadastroPJObrigatorio';
-import { useAuth } from '@/context/AuthContext';
 
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
 
 // Hook para escutar novos leads em tempo real de forma global em qualquer página
 function useGlobalLeadListener() {
   useEffect(() => {
-    let ultimo: string | null = null;
-    let primeira = true;
-    const checar = async () => {
-      try {
-        const r = await painelApi<{ ultimo_created_at: string | null }>('leads-resumo');
-        // Toca o som quando chega um lead novo (não na primeira checagem)
-        if (!primeira && r.ultimo_created_at && r.ultimo_created_at !== ultimo) {
+    if (!supabase) return;
+
+    // Escuta globalmente qualquer novo registo (INSERT) na tabela leads
+    const canalGlobal = supabase
+      .channel('global-leads-notification-layout')
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'leads' },
+        (payload) => {
+          // Toca o som de celular independentemente da página onde o atendente estiver!
           playSound('celular', 0.25);
         }
-        ultimo = r.ultimo_created_at;
-        primeira = false;
-      } catch { /* silencioso */ }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(canalGlobal);
     };
-    checar();
-    const t = setInterval(checar, 25000);
-    return () => clearInterval(t);
   }, []);
 }
 
 function GlobalListenerWrapper({ children }: { children: React.ReactNode }) {
   useGlobalLeadListener();
   return <>{children}</>;
-}
-
-function DashboardContent({ children }: { children: React.ReactNode }) {
-  const { empresa } = useAuth();
-
-  return (
-    <div className="min-h-screen flex font-sans text-zinc-50">
-      <Sidebar />
-      {/* Verificação obrigatória de cadastro PJ (popup/bloqueio) */}
-      <CadastroPJObrigatorio />
-      <main className="flex-1 overflow-y-auto flex flex-col">
-        {/* Banner de tolerância de plano (aparece no topo quando necessário) */}
-        <ToleranciaPlano
-          tolerancia={empresa?.tolerancia ?? null}
-          plano={empresa?.plano ?? 'essencial'}
-        />
-        <div className="flex-1">
-          {children}
-        </div>
-      </main>
-    </div>
-  );
 }
 
 export default function DashboardLayout({
@@ -75,19 +55,27 @@ export default function DashboardLayout({
 
   useEffect(() => {
     // DESABILITADO PERMANENTEMENTE PARA ACESSO DIRETO NO CELULAR
+    // const s = localStorage.getItem('v5_auth_session');
+    // if (s !== 'true') {
+    //   router.push('/login');
+    // }
   }, [router]);
 
   return (
-    <ThemeProvider>
     <SettingsProvider>
       <AppProvider>
         <GlobalListenerWrapper>
-          <DashboardContent>
-            {children}
-          </DashboardContent>
+          <div className="min-h-screen flex font-sans bg-[#0a0a0a] text-zinc-50">
+            <Sidebar />
+            <main className="flex-1 overflow-y-auto flex flex-col">
+              <TrialBanner />
+              <div className="flex-1">
+                {children}
+              </div>
+            </main>
+          </div>
         </GlobalListenerWrapper>
       </AppProvider>
     </SettingsProvider>
-    </ThemeProvider>
   );
 }

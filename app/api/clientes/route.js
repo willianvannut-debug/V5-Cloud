@@ -229,6 +229,21 @@ export async function POST(request) {
       }
     }
 
+    // Verificar duplicidade por NOME (trava de segurança)
+    const nomeNormalizado = sanitizarTexto(body.nome).toLowerCase().trim();
+    if (nomeNormalizado) {
+      const { data: existentePorNome } = await supabase
+        .from('clientes')
+        .select('id, nome')
+        .eq('empresa_id', empresaIdAlvo)
+        .ilike('nome', nomeNormalizado)
+        .maybeSingle();
+
+      if (existentePorNome) {
+        return NextResponse.json({ error: 'Ja existe um cliente com este nome: ' + existentePorNome.nome }, { status: 409 });
+      }
+    }
+
     const novoCliente = {
       empresa_id: empresaIdAlvo,
       tipo_pessoa: tipoPessoa,
@@ -531,6 +546,9 @@ export async function DELETE(request) {
     }
 
     const tabelasRelacionadas = [
+      'avaliacoes',
+      'avaliacoes_tecnico',
+      'avaliacoes_cliente',
       'notificacoes_enviadas',
       'historico_bloqueios',
       'pagamentos',
@@ -538,6 +556,12 @@ export async function DELETE(request) {
       'ticket_mensagens',
       'tickets',
       'chamados',
+      'regua_envios',
+      'push_tokens',
+      'codigos_verificacao',
+      'consentimentos_lgpd',
+      'documentos_contrato',
+      'conexoes_pppoe',
       'ordens_servico',
       'equipamentos',
       'conexoes',

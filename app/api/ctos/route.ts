@@ -117,8 +117,41 @@ export async function PUT(request: NextRequest) {
       const tamanhoLoteIns = 500;
       for (let i = 0; i < caixasParaInserir.length; i += tamanhoLoteIns) {
         const loteIns = caixasParaInserir.slice(i, i + tamanhoLoteIns);
-        const { error: erroInsert } = await supabaseAdmin.from('ctos').insert(loteIns);
+        const { data: ctosInseridas, error: erroInsert } = await supabaseAdmin.from('ctos').insert(loteIns).select('id');
         if (erroInsert) throw erroInsert;
+
+        // Criar splitter 1:16 + 16 portas automaticamente para cada CTO nova
+        if (ctosInseridas && ctosInseridas.length > 0) {
+          const splittersParaCriar = ctosInseridas.map((cto: any) => ({
+            empresa_id: usuario.empresaId,
+            cto_id: cto.id,
+            tipo: '1:16',
+            nome: null,
+            balanceado: true,
+            nivel: 'primario',
+          }));
+
+          const { data: splittersInseridos, error: erroSplitters } = await supabaseAdmin
+            .from('splitters').insert(splittersParaCriar).select('id, cto_id');
+
+          if (!erroSplitters && splittersInseridos) {
+            const portasParaCriar: any[] = [];
+            splittersInseridos.forEach((sp: any) => {
+              for (let p = 1; p <= 16; p++) {
+                portasParaCriar.push({
+                  empresa_id: usuario.empresaId,
+                  splitter_id: sp.id,
+                  numero: p,
+                  status: 'livre',
+                });
+              }
+            });
+            // Inserir portas em lotes de 500
+            for (let j = 0; j < portasParaCriar.length; j += 500) {
+              await supabaseAdmin.from('portas_cto').insert(portasParaCriar.slice(j, j + 500));
+            }
+          }
+        }
       }
     }
 

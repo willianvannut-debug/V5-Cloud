@@ -1,554 +1,494 @@
 // ================================================================================
-// 📋 GESTÃO DE EQUIPE & FATURAMENTO - V5 CLOUD
+// 👥 EQUIPE - V5 CLOUD (Membros, Avaliações e Métricas de OS)
 // app/dashboard/equipe/page.tsx
 // ================================================================================
 
 "use client"
-import React, { useState, useEffect } from 'react';
-import { Card, CardContent } from "@/components/ui/card";
-import { 
-  ShieldCheck, 
-  UserPlus, 
-  RefreshCw, 
-  Edit3, 
-  Check, 
-  X,
-  Award,
-  KeyRound,
+import React, { useState, useEffect, useCallback } from 'react';
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Users,
+  Star,
+  ClipboardList,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Loader2,
+  RefreshCw,
+  AlertCircle,
+  Shield,
+  Wrench,
+  Headphones,
+  Crown,
+  TrendingUp,
   Copy,
+  Check,
+  KeyRound,
   Eye,
   EyeOff,
-  Lock,
-  Rocket,
-  Headset,
-  Wrench,
-  TrendingUp,
-  Percent,
-  Cable
+  ShieldAlert,
 } from 'lucide-react';
-import { useSettings } from '@/context/SettingsContext';
-import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
-import confetti from 'canvas-confetti';
-import { PLANOS } from '@/lib/planLimites';
-import { painelApi } from '@/lib/painel-api';
 
+// ---------------------------------------------------------------------------
+// Tipos
+// ---------------------------------------------------------------------------
+interface MembroEquipe {
+  id: string;
+  nome: string;
+  email: string;
+  role: string;
+  criado_em: string;
+  avaliacoes: {
+    media: number | null;
+    total: number;
+    distribuicao: Record<number, number>;
+  };
+  os: {
+    total: number;
+    concluidas: number;
+    abertas: number;
+    canceladas: number;
+  };
+}
 
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+const ROLE_CONFIG: Record<string, { label: string; icon: React.ReactNode; cor: string }> = {
+  superadmin: { label: 'Super Admin', icon: <Crown className="w-3.5 h-3.5" />, cor: 'text-amber-400 bg-amber-500/10 border-amber-500/30' },
+  gerente: { label: 'Gerente', icon: <Shield className="w-3.5 h-3.5" />, cor: 'text-blue-400 bg-blue-500/10 border-blue-500/30' },
+  tecnico: { label: 'Técnico', icon: <Wrench className="w-3.5 h-3.5" />, cor: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30' },
+  atendente: { label: 'Atendente', icon: <Headphones className="w-3.5 h-3.5" />, cor: 'text-purple-400 bg-purple-500/10 border-purple-500/30' },
+};
+
+function getRoleInfo(role: string) {
+  return ROLE_CONFIG[role?.toLowerCase()] || { label: role || 'Membro', icon: <Users className="w-3.5 h-3.5" />, cor: 'text-zinc-400 bg-zinc-800 border-zinc-700' };
+}
+
+function formatarData(val: string): string {
+  if (!val) return '—';
+  try {
+    return new Date(val).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  } catch {
+    return '—';
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Componente de estrelas
+// ---------------------------------------------------------------------------
+function Estrelas({ nota, tamanho = 'w-4 h-4' }: { nota: number; tamanho?: string }) {
+  return (
+    <div className="flex items-center gap-0.5">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star
+          key={n}
+          className={`${tamanho} ${n <= Math.round(nota) ? 'text-amber-400 fill-amber-400' : 'text-zinc-700'}`}
+        />
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Barra de distribuição de notas
+// ---------------------------------------------------------------------------
+function BarraDistribuicao({ distribuicao, total }: { distribuicao: Record<number, number>; total: number }) {
+  if (total === 0) return <span className="text-[11px] text-zinc-600 font-mono">Sem avaliações</span>;
+
+  return (
+    <div className="space-y-1">
+      {[5, 4, 3, 2, 1].map((nota) => {
+        const count = distribuicao[nota] || 0;
+        const pct = total > 0 ? (count / total) * 100 : 0;
+        return (
+          <div key={nota} className="flex items-center gap-2 text-[10px] font-mono">
+            <span className="text-zinc-500 w-3 text-right">{nota}</span>
+            <Star className="w-2.5 h-2.5 text-amber-400 fill-amber-400" />
+            <div className="flex-1 h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-amber-400 rounded-full transition-all"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            <span className="text-zinc-500 w-5 text-right">{count}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Card de membro
+// ---------------------------------------------------------------------------
+function CardMembro({ membro }: { membro: MembroEquipe }) {
+  const roleInfo = getRoleInfo(membro.role);
+  const temAvaliacao = membro.avaliacoes.total > 0;
+  const taxaConclusao = membro.os.total > 0
+    ? Math.round((membro.os.concluidas / membro.os.total) * 100)
+    : null;
+
+  return (
+    <Card className="border border-zinc-900 bg-zinc-900/40 backdrop-blur hover:border-zinc-700 transition-all">
+      <CardContent className="p-5 space-y-4">
+        {/* Header do membro */}
+        <div className="flex items-start justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-sm font-bold font-mono text-white uppercase">
+              {membro.nome.charAt(0)}
+            </div>
+            <div>
+              <h3 className="font-bold text-white text-sm">{membro.nome}</h3>
+              <p className="text-[11px] text-zinc-500 font-mono">{membro.email}</p>
+            </div>
+          </div>
+          <span className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] uppercase font-bold border ${roleInfo.cor}`}>
+            {roleInfo.icon}
+            {roleInfo.label}
+          </span>
+        </div>
+
+        {/* Avaliação */}
+        <div className="p-3 bg-black/30 rounded-xl border border-zinc-900 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">Avaliação dos Clientes</span>
+            {temAvaliacao && (
+              <span className="text-xs font-mono text-zinc-400">
+                {membro.avaliacoes.total} avaliação{membro.avaliacoes.total !== 1 ? 'ões' : ''}
+              </span>
+            )}
+          </div>
+
+          {temAvaliacao ? (
+            <div className="flex items-start gap-4">
+              <div className="text-center">
+                <div className="text-2xl font-black font-mono text-amber-400">
+                  {membro.avaliacoes.media!.toFixed(1)}
+                </div>
+                <Estrelas nota={membro.avaliacoes.media!} tamanho="w-3 h-3" />
+              </div>
+              <div className="flex-1">
+                <BarraDistribuicao distribuicao={membro.avaliacoes.distribuicao} total={membro.avaliacoes.total} />
+              </div>
+            </div>
+          ) : (
+            <div className="text-center py-2">
+              <Star className="w-5 h-5 text-zinc-700 mx-auto mb-1" />
+              <span className="text-[11px] text-zinc-600 font-mono">Nenhuma avaliação ainda</span>
+            </div>
+          )}
+        </div>
+
+        {/* Métricas de OS */}
+        <div className="grid grid-cols-4 gap-2">
+          <div className="text-center p-2 bg-black/30 rounded-lg border border-zinc-900">
+            <ClipboardList className="w-3.5 h-3.5 text-zinc-500 mx-auto mb-1" />
+            <div className="text-sm font-black font-mono text-white">{membro.os.total}</div>
+            <span className="text-[9px] font-mono text-zinc-600 uppercase">Total</span>
+          </div>
+          <div className="text-center p-2 bg-black/30 rounded-lg border border-zinc-900">
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 mx-auto mb-1" />
+            <div className="text-sm font-black font-mono text-emerald-400">{membro.os.concluidas}</div>
+            <span className="text-[9px] font-mono text-zinc-600 uppercase">Concluídas</span>
+          </div>
+          <div className="text-center p-2 bg-black/30 rounded-lg border border-zinc-900">
+            <Clock className="w-3.5 h-3.5 text-amber-400 mx-auto mb-1" />
+            <div className="text-sm font-black font-mono text-amber-400">{membro.os.abertas}</div>
+            <span className="text-[9px] font-mono text-zinc-600 uppercase">Abertas</span>
+          </div>
+          <div className="text-center p-2 bg-black/30 rounded-lg border border-zinc-900">
+            <XCircle className="w-3.5 h-3.5 text-red-400 mx-auto mb-1" />
+            <div className="text-sm font-black font-mono text-red-400">{membro.os.canceladas}</div>
+            <span className="text-[9px] font-mono text-zinc-600 uppercase">Canceladas</span>
+          </div>
+        </div>
+
+        {/* Taxa de conclusão */}
+        {taxaConclusao !== null && membro.os.total > 0 && (
+          <div className="flex items-center justify-between text-[11px] font-mono">
+            <span className="text-zinc-500 flex items-center gap-1">
+              <TrendingUp className="w-3 h-3" /> Taxa de conclusão
+            </span>
+            <span className={`font-bold ${taxaConclusao >= 80 ? 'text-emerald-400' : taxaConclusao >= 50 ? 'text-amber-400' : 'text-red-400'}`}>
+              {taxaConclusao}%
+            </span>
+          </div>
+        )}
+
+        {/* Membro desde */}
+        <div className="text-[10px] font-mono text-zinc-600 text-right">
+          Membro desde {formatarData(membro.criado_em)}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Página principal
+// ---------------------------------------------------------------------------
 export default function EquipePage() {
-  const { funcionarios } = useSettings();
-  const { leads } = useApp();
   const { operador, empresa } = useAuth();
 
-  // 🚀 PLANO DIRETO DA SESSÃO / SUPABASE
-  const [planoAtual, setPlanoAtual] = useState<string>('');
-
-  useEffect(() => {
-    async function sincronizarPlanoReal() {
-      const planoDoContexto = empresa?.plano || operador?.empresa?.plano;
-      if (planoDoContexto) {
-        setPlanoAtual(String(planoDoContexto).toLowerCase().trim());
-        return;
-      }
-
-      try {
-        const idDaEmpresa = operador?.empresaId || operador?.empresa_id;
-        if (!idDaEmpresa) {
-          setPlanoAtual('ERRO');
-          return;
-        }
-
-        const { empresa: data } = await painelApi<{ empresa: any }>('empresa');
-
-        if (data && data.plano) {
-          const planoLimpo = String(data.plano).toLowerCase().trim();
-          setPlanoAtual(planoLimpo);
-        } else {
-          setPlanoAtual('ERRO');
-        }
-      } catch (err) {
-        console.error("Erro ao buscar plano na equipe:", err);
-        setPlanoAtual('ERRO');
-      }
-    }
-    sincronizarPlanoReal();
-  }, [operador, empresa]);
-
-  // 🚀 Separação limpa e blindada evitando duplicados e separando corretamente por cargo/nome
-  const funcionariosUnicos = funcionarios ? Array.from(new Map(funcionarios.map(item => [item.email, item])).values()) : [];
-
-  const vendedoresList = funcionariosUnicos.filter(f => {
-    const cargo = (f.cargo || '').toLowerCase();
-    const nome = (f.nome || '').toLowerCase();
-    
-    // Se for explicitamente técnico, não entra no comercial
-    if (cargo.includes('tecnico') || cargo.includes('técnico') || cargo.includes('campo') || nome.includes('tecnico') || nome.includes('técnico')) {
-      return false;
-    }
-    return true;
-  });
-
-  const tecnicosList = funcionariosUnicos.filter(f => {
-    const cargo = (f.cargo || '').toLowerCase();
-    const nome = (f.nome || '').toLowerCase();
-    
-    return cargo.includes('tecnico') || cargo.includes('técnico') || cargo.includes('campo') || nome.includes('tecnico') || nome.includes('técnico');
-  });
-
-  const totalVendedores = vendedoresList.length;
-  const totalTecnicos = tecnicosList.length;
-
-  const configPlanoAtual = PLANOS[planoAtual];
-  const limiteVendedores = configPlanoAtual ? configPlanoAtual.max_vendedores : "ERRO"; 
-  const limiteTecnicos = configPlanoAtual ? configPlanoAtual.max_tecnicos : "ERRO";
-
-  const bateuLimiteVendedores = typeof limiteVendedores === 'number' ? totalVendedores >= limiteVendedores : false;
-  const bateuLimiteTecnicos = typeof limiteTecnicos === 'number' ? totalTecnicos >= limiteTecnicos : false;
-  const bateuLimiteGeral = bateuLimiteVendedores && bateuLimiteTecnicos;
-
-  const [metaGlobal, setMetaGlobal] = useState(10000);
-  const [editandoMeta, setEditandoMeta] = useState(false);
-  const [inputMeta, setInputMeta] = useState('10.000,00');
-
-  // Estados dinâmicos vindos do banco de dados
-  const [codigoConvite, setCodigoConvite] = useState('CARREGANDO...');
-  const [empresaNome, setEmpresaNome] = useState('Carregando...');
-  
+  // Código de convite
   const [copiado, setCopiado] = useState(false);
   const [codigoVisivel, setCodigoVisivel] = useState(false);
-  const [tempoRestante, setTempoRestante] = useState<number | null>(null);
-  const [metaBatidaDisparada, setMetaBatidaDisparada] = useState(false);
+  const codigoConvite = (empresa as any)?.codigoConvite || (empresa as any)?.codigo_convite || '';
+  const copiarCodigo = () => {
+    if (!codigoConvite) return;
+    navigator.clipboard.writeText(codigoConvite).then(() => {
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 2000);
+    });
+  };
+  const revelarCodigo = () => {
+    setCodigoVisivel(true);
+    setTimeout(() => setCodigoVisivel(false), 60000); // esconde após 1 minuto
+  };
 
-  // 🌐 BUSCA DINÂMICA DIRETO DA API E DO SUPABASE
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const metaSalva = localStorage.getItem('v5_meta_global');
-      if (metaSalva) {
-        const val = parseFloat(metaSalva);
-        setMetaGlobal(val);
-        setInputMeta(formatarMoeda(val.toString()));
-      } else {
-        setInputMeta(formatarMoeda('10000'));
+  const [membros, setMembros] = useState<MembroEquipe[]>([]);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState('');
+  const [filtroRole, setFiltroRole] = useState<string>('todos');
+
+  const buscarEquipe = useCallback(async () => {
+    setCarregando(true);
+    setErro('');
+    try {
+      const res = await fetch('/api/equipe');
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.erro || `Erro ${res.status}`);
       }
+      const json = await res.json();
+      setMembros(json.membros || []);
+    } catch (e: any) {
+      setErro(e.message || 'Erro ao buscar equipe');
+    } finally {
+      setCarregando(false);
     }
-
-    async function carregarDadosEmpresaDoBanco() {
-      try {
-        const res = await fetch('/api/auth/me');
-        const data = await res.json();
-        
-        if (res.ok) {
-          const empresaObj = data.empresa || data.operador?.empresa;
-          
-          if (empresaObj) {
-            setEmpresaNome(empresaObj.nomeEmpresa || empresaObj.nome_empresa || 'Minha Empresa');
-            setCodigoConvite(empresaObj.codigoConvite || empresaObj.codigo_convite || 'SEM-CODIGO');
-          } else {
-            setEmpresaNome('Minha Empresa');
-            setCodigoConvite('SEM-CODIGO');
-          }
-        } else {
-          setEmpresaNome('Sessão Expirada');
-          setCodigoConvite('ERRO');
-        }
-      } catch (err) {
-        console.error("Erro ao buscar dados da empresa:", err);
-        setEmpresaNome('Erro de Conexão');
-        setCodigoConvite('ERRO');
-      }
-    }
-
-    carregarDadosEmpresaDoBanco();
   }, []);
 
   useEffect(() => {
-    let timer: NodeJS.Timeout;
-    if (codigoVisivel && tempoRestante !== null && tempoRestante > 0) {
-      timer = setInterval(() => {
-        setTempoRestante(prev => (prev !== null && prev > 1 ? prev - 1 : 0));
-      }, 1000);
-    } else if (tempoRestante === 0) {
-      setCodigoVisivel(false);
-      setTempoRestante(null);
-    }
-    return () => clearInterval(timer);
-  }, [codigoVisivel, tempoRestante]);
+    buscarEquipe();
+  }, [buscarEquipe]);
 
-  const toggleMostrarCodigo = () => {
-    if (!codigoVisivel) {
-      setCodigoVisivel(true);
-      setTempoRestante(300);
-    } else {
-      setCodigoVisivel(false);
-      setTempoRestante(null);
-    }
-  };
+  // Filtro por role
+  const membrosFiltrados = filtroRole === 'todos'
+    ? membros
+    : membros.filter((m) => m.role?.toLowerCase() === filtroRole);
 
-  const formatarTempo = (segundos: number) => {
-    const m = Math.floor(segundos / 60);
-    const s = segundos % 60;
-    return `${m}:${s < 10 ? '0' : ''}${s}`;
-  };
+  // Resumo geral
+  const totalMembros = membros.length;
+  const tecnicos = membros.filter((m) => m.role?.toLowerCase() === 'tecnico');
+  const mediaGeral = tecnicos.length > 0
+    ? tecnicos.reduce((acc, m) => acc + (m.avaliacoes.media || 0), 0) / tecnicos.filter(m => m.avaliacoes.media !== null).length
+    : null;
+  const totalAvaliacoes = membros.reduce((acc, m) => acc + m.avaliacoes.total, 0);
+  const totalOS = membros.reduce((acc, m) => acc + m.os.total, 0);
 
-  const formatarMoeda = (valorStr: string) => {
-    const apenasDigitos = valorStr.replace(/\D/g, '');
-    if (!apenasDigitos) return '0,00';
-    const numero = parseInt(apenasDigitos, 10) / 100;
-    return numero.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  };
-
-  const handleMudancaInput = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const formatado = formatarMoeda(e.target.value);
-    setInputMeta(formatado);
-  };
-
-  const salvarMeta = () => {
-    const apenasDigitos = inputMeta.replace(/\D/g, '');
-    const novoValor = apenasDigitos ? parseInt(apenasDigitos, 10) / 100 : 0;
-    
-    setMetaGlobal(novoValor);
-    localStorage.setItem('v5_meta_global', novoValor.toString());
-    setEditandoMeta(false);
-    setMetaBatidaDisparada(false);
-  };
-
-  const copiarCodigo = () => {
-    navigator.clipboard.writeText(codigoConvite);
-    setCopiado(true);
-    setTimeout(() => setCopiado(false), 2500);
-  };
-
-  const totalInstalacoesFeitas = leads.filter(l => l.etapa_funil === 'INSTALACAO_FEITA').length;
-  const faturamentoAtual = totalInstalacoesFeitas * 99.90;
-  const porcentagemNumerica = metaGlobal > 0 ? Math.min(100, (faturamentoAtual / metaGlobal) * 100) : 0;
-  const porcentagemConcluida = porcentagemNumerica.toFixed(1);
-
-  useEffect(() => {
-    if (metaGlobal > 0 && faturamentoAtual >= metaGlobal && !metaBatidaDisparada) {
-      setMetaBatidaDisparada(true);
-      confetti({
-        particleCount: 120,
-        spread: 80,
-        origin: { y: 0.6 },
-        colors: ['#10b981', '#34d399', '#ffffff', '#059669']
-      });
-    }
-  }, [faturamentoAtual, metaGlobal, metaBatidaDisparada]);
-
-  const TICKET_MEDIO_BASE = 99.90;
+  // Roles únicas disponíveis
+  const rolesDisponiveis = Array.from(new Set(membros.map((m) => m.role?.toLowerCase()).filter(Boolean)));
 
   return (
     <div className="p-8 space-y-6 bg-[#0a0a0a] min-h-screen text-zinc-50 font-sans w-full">
 
-      {/* CABEÇALHO */}
+      {/* Header */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <h1 className="text-2xl font-black uppercase tracking-tight font-mono text-white flex items-center gap-2">
-            <ShieldCheck className="w-6 h-6 text-emerald-400" /> Gestão de Equipe & Faturamento
+            <Users className="w-6 h-6 text-emerald-400" /> Equipe
           </h1>
-          <p className="text-zinc-400 text-sm mt-0.5">Métricas de atendimento, conversão de vendas, metas e receita por colaborador.</p>
+          <p className="text-zinc-400 text-sm mt-0.5">
+            Membros, avaliações dos clientes e métricas de desempenho.
+          </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <button className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold uppercase text-xs font-mono transition-all flex items-center gap-2 cursor-pointer shadow-[0_0_15px_rgba(16,185,129,0.3)]">
-            <UserPlus className="w-4 h-4" /> Distribuir Leads Novos
-          </button>
-          <button className="p-2.5 rounded-xl border bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800 transition-all cursor-pointer">
-            <RefreshCw className="w-4 h-4" />
-          </button>
-        </div>
+        <button
+          onClick={buscarEquipe}
+          disabled={carregando}
+          className="p-2.5 rounded-xl border bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800 transition-all cursor-pointer disabled:opacity-50"
+        >
+          <RefreshCw className={`w-4 h-4 ${carregando ? 'animate-spin' : ''}`} />
+        </button>
       </div>
 
-      {/* QUADRADOS DE LICENÇAS DINÂMICOS */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        
-        {/* Quadrado: Vendedores / Atendentes */}
-        <Card className={`border backdrop-blur transition-all ${bateuLimiteVendedores ? 'border-red-500/30 bg-red-500/5' : 'border-zinc-800 bg-zinc-900/60'}`}>
-          <CardContent className="p-6 flex flex-col items-center justify-center text-center h-full min-h-[140px]">
-            <span className="text-zinc-400 font-mono text-xs uppercase tracking-widest flex items-center gap-1.5 mb-3">
-              <Headset className="w-4 h-4 text-emerald-400" /> Vendedores & Atendentes (CRM) (Plano {planoAtual ? planoAtual.toUpperCase() : 'CARREGANDO...'})
-            </span>
-            <div className="flex items-baseline gap-2">
-              <h2 className={`text-4xl font-black font-mono ${bateuLimiteVendedores ? 'text-red-400' : 'text-emerald-400'}`}>
-                {totalVendedores}
-              </h2>
-              <span className="text-2xl text-zinc-600 font-black font-mono">/ {limiteVendedores}</span>
-            </div>
-            {bateuLimiteVendedores && (
-              <p className="text-red-400 text-[10px] uppercase font-bold mt-2">Limite Atingido</p>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Quadrado: Técnicos */}
-        <Card className={`border backdrop-blur transition-all ${bateuLimiteTecnicos ? 'border-red-500/30 bg-red-500/5' : 'border-zinc-800 bg-zinc-900/60'}`}>
-          <CardContent className="p-6 flex flex-col items-center justify-center text-center h-full min-h-[140px]">
-            <span className="text-zinc-400 font-mono text-xs uppercase tracking-widest flex items-center gap-1.5 mb-3">
-              <Wrench className="w-4 h-4 text-emerald-400" /> Técnicos (Campo) (Plano {planoAtual ? planoAtual.toUpperCase() : 'CARREGANDO...'})
-            </span>
-            <div className="flex items-baseline gap-2">
-              <h2 className={`text-4xl font-black font-mono ${bateuLimiteTecnicos ? 'text-red-400' : 'text-emerald-400'}`}>
-                {totalTecnicos}
-              </h2>
-              <span className="text-2xl text-zinc-600 font-black font-mono">/ {limiteTecnicos}</span>
-            </div>
-            {bateuLimiteTecnicos && (
-              <p className="text-red-400 text-[10px] uppercase font-bold mt-2">Limite Atingido</p>
-            )}
-          </CardContent>
-        </Card>
-
-      </div>
-
-      {/* BLOCO DE CÓDIGO DE CONVITE */}
-      <Card className={`border backdrop-blur relative overflow-hidden transition-all ${bateuLimiteGeral ? 'border-red-500/30 bg-red-500/5' : 'border-emerald-500/30 bg-emerald-500/5'}`}>
-        
-        {bateuLimiteGeral && (
-          <div className="absolute inset-0 z-10 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center">
-            <Lock className="w-8 h-8 text-red-400 mb-3" />
-            <h3 className="text-white font-bold text-lg font-mono mb-1">Limite Total Atingido</h3>
-            <p className="text-zinc-400 text-xs mb-4 max-w-md">Seu plano atual não permite adicionar novos Vendedores ou Técnicos. Faça um upgrade para liberar novos convites.</p>
-            <button className="px-6 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-black font-bold uppercase text-xs font-mono rounded-xl transition-all shadow-[0_0_15px_rgba(16,185,129,0.3)] flex items-center gap-2 cursor-pointer">
-              <Rocket className="w-4 h-4" /> Fazer Upgrade de Plano
-            </button>
-          </div>
-        )}
-
-        <CardContent className="p-6 space-y-4">
-          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-            <div>
-              <span className="text-[10px] font-mono text-emerald-400 uppercase tracking-widest flex items-center gap-1.5 font-bold">
-                <KeyRound className="w-3.5 h-3.5" /> Workspace: {empresaNome}
-              </span>
-              <h3 className="text-base font-bold font-mono text-white mt-0.5">
-                Código de Convite da Empresa
-              </h3>
-              <p className="text-xs text-zinc-400 font-mono mt-0.5 max-w-xl leading-relaxed">
-                Atenção: Este código é único e exclusivo para a sua empresa. Nunca compartilhe com pessoas desconhecidas ou fora do quadro de colaboradores autorizados.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-              <div className="bg-black/60 border border-emerald-500/50 px-4 py-2.5 rounded-xl font-mono text-base font-black text-emerald-400 tracking-widest shadow-inner text-center flex-1 md:flex-none min-w-[160px]">
-                {codigoVisivel ? codigoConvite : '••••••••'}
-              </div>
-
-              <button
-                type="button"
-                onClick={toggleMostrarCodigo}
-                disabled={bateuLimiteGeral}
-                className="px-4 py-3 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold uppercase text-xs font-mono rounded-xl border border-zinc-700 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                {codigoVisivel ? <EyeOff className="w-4 h-4 text-emerald-400" /> : <Eye className="w-4 h-4 text-emerald-400" />}
-                {codigoVisivel && tempoRestante !== null ? `(${formatarTempo(tempoRestante)})` : 'Mostrar'}
-              </button>
-
-              <button
-                type="button"
-                onClick={copiarCodigo}
-                disabled={bateuLimiteGeral}
-                className="px-5 py-3 bg-emerald-500 hover:bg-emerald-400 text-black font-bold uppercase text-xs font-mono rounded-xl transition-all shadow-[0_0_15px_rgba(16,185,129,0.3)] flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-50"
-              >
-                {copiado ? <><Check className="w-4 h-4" /> Copiado!</> : <><Copy className="w-4 h-4" /> Copiar</>}
-              </button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* CARD DE META DA EQUIPE */}
-      <Card className="border border-zinc-900 bg-zinc-900/40 backdrop-blur">
-        <CardContent className="p-6 space-y-4">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-            <div>
-              <span className="text-[10px] font-mono text-zinc-500 uppercase tracking-widest">Meta de Faturamento da Equipe (Mês Atual)</span>
-              <div className="flex items-baseline gap-3 mt-1">
-                <h3 className="text-2xl font-black font-mono text-white">
-                  Atual: R$ {faturamentoAtual.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                </h3>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-4">
-              <div className="text-right">
-                <span className="text-xs font-mono text-emerald-400 font-bold flex items-center justify-end gap-1">
-                  {porcentagemConcluida}% Concluído
-                  {porcentagemNumerica >= 100 && <span className="text-xs">🎉</span>}
-                </span>
-                <div className="text-xs font-mono text-zinc-400 flex items-center justify-end gap-1.5 mt-1">
-                  <span>Meta Global:</span>
-                  {editandoMeta ? (
-                    <div className="inline-flex items-center gap-1">
-                      <span className="text-emerald-400 font-bold">R$</span>
-                      <input 
-                        type="text"
-                        value={inputMeta}
-                        onChange={handleMudancaInput}
-                        placeholder="0,00"
-                        autoFocus
-                        className="w-32 bg-black border border-emerald-500 rounded-lg px-2.5 py-1 text-xs text-white font-mono focus:outline-none shadow-[0_0_10px_rgba(16,185,129,0.2)]"
-                      />
-                      <button onClick={salvarMeta} className="p-1.5 rounded-lg bg-emerald-500 text-black hover:bg-emerald-400 cursor-pointer transition-all" title="Salvar">
-                        <Check className="w-3.5 h-3.5" />
-                      </button>
-                      <button onClick={() => setEditandoMeta(false)} className="p-1.5 rounded-lg bg-zinc-800 text-zinc-300 hover:bg-zinc-700 cursor-pointer transition-all" title="Cancelar">
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ) : (
-                    <span className="text-white font-bold font-mono">
-                      R$ {metaGlobal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                    </span>
-                  )}
+      {/* Código de Convite da Equipe */}
+      {codigoConvite && (
+        <Card className="border border-zinc-800 bg-zinc-900/80 backdrop-blur">
+          <CardContent className="p-5 flex flex-col gap-4">
+            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center">
+                  <KeyRound className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <span className="text-xs font-mono uppercase tracking-wider text-white block">Código de Convite da Equipe</span>
+                  <p className="text-xs text-zinc-400 mt-1">Clique em revelar para visualizar o código.</p>
                 </div>
               </div>
-
-              {!editandoMeta && (
-                <button 
-                  onClick={() => { setInputMeta(formatarMoeda((metaGlobal * 100).toString())); setEditandoMeta(true); }}
-                  className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-zinc-300 transition-all cursor-pointer flex items-center gap-1.5 text-xs font-mono uppercase font-bold"
-                >
-                  <Edit3 className="w-3.5 h-3.5 text-emerald-400" /> Editar
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="w-full h-2.5 bg-zinc-900 rounded-full overflow-hidden border border-zinc-800 p-0.5">
-            <div 
-              className="h-full bg-gradient-to-r from-emerald-600 to-emerald-400 rounded-full transition-all duration-700 shadow-[0_0_12px_rgba(16,185,129,0.6)]" 
-              style={{ width: `${porcentagemNumerica}%` }} 
-            />
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* SESSÃO: LISTA DE COLABORADORES DIVIDIDA */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-        
-        {/* COLUNA 1: ATENDENTES E VENDEDORES */}
-        <Card className="border border-zinc-900 bg-zinc-900/20 backdrop-blur">
-          <CardContent className="p-6 space-y-4">
-            <div className="flex items-center gap-2 mb-2 pb-3 border-b border-zinc-900/50">
-              <div className="w-8 h-8 rounded-lg bg-blue-500/10 border border-blue-500/30 flex items-center justify-center">
-                <Headset className="w-4 h-4 text-blue-400" />
-              </div>
-              <div>
-                <h3 className="text-sm uppercase font-mono font-bold text-white tracking-wide">
-                  Equipe Comercial & CRM
-                </h3>
-                <p className="text-[10px] text-zinc-500 font-mono">Foco em Conversão e Ticket Médio</p>
+              <div className="flex items-center gap-2">
+                {codigoVisivel ? (
+                  <>
+                    <span className="px-5 py-2.5 bg-black/60 border border-zinc-700 rounded-xl text-2xl font-black font-mono text-white tracking-[0.3em] select-all">
+                      {codigoConvite}
+                    </span>
+                    <button
+                      onClick={copiarCodigo}
+                      className={`p-2.5 rounded-xl border transition-all cursor-pointer ${
+                        copiado
+                          ? 'bg-emerald-500/20 border-emerald-500/30 text-emerald-400'
+                          : 'bg-zinc-800 border-zinc-700 text-white hover:bg-zinc-700'
+                      }`}
+                      title="Copiar código"
+                    >
+                      {copiado ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                    </button>
+                    <button
+                      onClick={() => setCodigoVisivel(false)}
+                      className="p-2.5 rounded-xl border bg-zinc-800 border-zinc-700 text-white hover:bg-zinc-700 transition-all cursor-pointer"
+                      title="Esconder código"
+                    >
+                      <EyeOff className="w-4 h-4" />
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    onClick={revelarCodigo}
+                    className="flex items-center gap-2 px-4 py-2.5 rounded-xl border bg-zinc-800 border-zinc-700 text-white hover:bg-zinc-700 transition-all cursor-pointer text-xs font-mono uppercase tracking-wider"
+                  >
+                    <Eye className="w-4 h-4" />
+                    Revelar código
+                  </button>
+                )}
               </div>
             </div>
-
-            {vendedoresList.length === 0 ? (
-              <div className="p-6 text-center text-zinc-500 text-xs font-mono border border-dashed border-zinc-800 rounded-xl bg-black/20">
-                Nenhum vendedor cadastrado nesta área.
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {vendedoresList.map(func => {
-                  const leadsAtribuidos = leads.filter(l => l.atendente === func.nome);
-                  const instalacoesFunc = leadsAtribuidos.filter(l => l.etapa_funil === 'INSTALACAO_FEITA').length;
-                  const receitaFunc = instalacoesFunc * TICKET_MEDIO_BASE;
-                  const taxaConversao = leadsAtribuidos.length > 0 ? ((instalacoesFunc / leadsAtribuidos.length) * 100).toFixed(1) : '0.0';
-
-                  return (
-                    <div key={func.id} className="p-4 bg-black/40 border border-zinc-900 hover:border-blue-500/30 transition-colors rounded-2xl space-y-3">
-                      <div className="flex justify-between items-start">
-                        <div>
-                          <h4 className="font-bold text-sm text-white">{func.nome}</h4>
-                          <span className="text-[11px] text-blue-400 font-mono">{func.cargo || 'Atendente'}</span>
-                        </div>
-                        <span className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[10px] font-mono text-zinc-400">
-                          {leadsAtribuidos.length} leads atribuídos
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-2 pt-3 border-t border-zinc-900/60 text-xs font-mono">
-                        <div>
-                          <span className="text-zinc-500 text-[9px] uppercase flex items-center gap-1"><Check className="w-3 h-3"/> Conversão</span>
-                          <div className="font-bold text-white mt-1">{taxaConversao}%</div>
-                        </div>
-                        <div className="text-center">
-                          <span className="text-zinc-500 text-[9px] uppercase flex justify-center items-center gap-1"><TrendingUp className="w-3 h-3"/> Vendas</span>
-                          <div className="font-bold text-white mt-1">{instalacoesFunc} ativadas</div>
-                        </div>
-                        <div className="text-right">
-                          <span className="text-zinc-500 text-[9px] uppercase flex justify-end items-center gap-1"><Award className="w-3 h-3"/> Receita</span>
-                          <div className="font-bold text-blue-400 mt-1">R$ {receitaFunc.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+            <div className="flex items-start gap-2 px-3 py-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20">
+              <ShieldAlert className="w-4 h-4 text-amber-400 mt-0.5 shrink-0" />
+              <p className="text-xs text-amber-300/90 leading-relaxed">
+                <strong>Atenção:</strong> Este código é confidencial. Compartilhe apenas com pessoas que farão parte da sua equipe. Não divulgue publicamente.
+              </p>
+            </div>
           </CardContent>
         </Card>
+      )}
 
-        {/* COLUNA 2: TÉCNICOS E CAMPO */}
-        <Card className="border border-zinc-900 bg-zinc-900/20 backdrop-blur">
-          <CardContent className="p-6 space-y-4">
-            <div className="flex items-center gap-2 mb-2 pb-3 border-b border-zinc-900/50">
-              <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center">
-                <Wrench className="w-4 h-4 text-amber-400" />
+      {/* Cards de resumo */}
+      {!carregando && membros.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <Card className="border border-zinc-900 bg-zinc-900/40 backdrop-blur">
+            <CardContent className="p-5 flex flex-col justify-between h-28">
+              <div className="flex justify-between items-center text-zinc-400">
+                <span className="text-xs font-mono uppercase tracking-wider">Membros</span>
+                <Users className="w-4 h-4 text-emerald-400" />
               </div>
-              <div>
-                <h3 className="text-sm uppercase font-mono font-bold text-white tracking-wide">
-                  Equipe de Campo & Infra
+              <h3 className="text-3xl font-black font-mono text-white">{totalMembros}</h3>
+            </CardContent>
+          </Card>
+
+          <Card className="border border-zinc-900 bg-zinc-900/40 backdrop-blur">
+            <CardContent className="p-5 flex flex-col justify-between h-28">
+              <div className="flex justify-between items-center text-zinc-400">
+                <span className="text-xs font-mono uppercase tracking-wider">Nota Média</span>
+                <Star className="w-4 h-4 text-amber-400" />
+              </div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-3xl font-black font-mono text-amber-400">
+                  {mediaGeral ? mediaGeral.toFixed(1) : '—'}
                 </h3>
-                <p className="text-[10px] text-zinc-500 font-mono">Foco em Produtividade e Ativações</p>
+                {mediaGeral && <Estrelas nota={mediaGeral} tamanho="w-3.5 h-3.5" />}
               </div>
+            </CardContent>
+          </Card>
+
+          <Card className="border border-zinc-900 bg-zinc-900/40 backdrop-blur">
+            <CardContent className="p-5 flex flex-col justify-between h-28">
+              <div className="flex justify-between items-center text-zinc-400">
+                <span className="text-xs font-mono uppercase tracking-wider">Avaliações</span>
+                <Star className="w-4 h-4 text-emerald-400" />
+              </div>
+              <h3 className="text-3xl font-black font-mono text-white">{totalAvaliacoes}</h3>
+            </CardContent>
+          </Card>
+
+          <Card className="border border-zinc-900 bg-zinc-900/40 backdrop-blur">
+            <CardContent className="p-5 flex flex-col justify-between h-28">
+              <div className="flex justify-between items-center text-zinc-400">
+                <span className="text-xs font-mono uppercase tracking-wider">OS Total</span>
+                <ClipboardList className="w-4 h-4 text-emerald-400" />
+              </div>
+              <h3 className="text-3xl font-black font-mono text-white">{totalOS}</h3>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Filtro por cargo */}
+      {!carregando && membros.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => setFiltroRole('todos')}
+            className={`px-4 py-2 rounded-xl text-xs font-mono uppercase font-bold transition-all cursor-pointer border ${
+              filtroRole === 'todos'
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                : 'bg-zinc-900/60 border-zinc-800 text-zinc-400 hover:bg-zinc-800'
+            }`}
+          >
+            Todos ({totalMembros})
+          </button>
+          {rolesDisponiveis.map((role) => {
+            const info = getRoleInfo(role);
+            const count = membros.filter((m) => m.role?.toLowerCase() === role).length;
+            return (
+              <button
+                key={role}
+                onClick={() => setFiltroRole(role)}
+                className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-mono uppercase font-bold transition-all cursor-pointer border ${
+                  filtroRole === role
+                    ? info.cor
+                    : 'bg-zinc-900/60 border-zinc-800 text-zinc-400 hover:bg-zinc-800'
+                }`}
+              >
+                {info.icon}
+                {info.label} ({count})
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Loading */}
+      {carregando && (
+        <div className="flex items-center justify-center py-20">
+          <Loader2 className="w-6 h-6 text-emerald-400 animate-spin" />
+          <span className="ml-3 text-sm font-mono text-zinc-400">Carregando equipe...</span>
+        </div>
+      )}
+
+      {/* Erro */}
+      {erro && !carregando && (
+        <div className="flex items-center justify-center py-12 gap-3">
+          <AlertCircle className="w-5 h-5 text-red-400" />
+          <span className="text-sm font-mono text-red-400">{erro}</span>
+        </div>
+      )}
+
+      {/* Grid de membros */}
+      {!carregando && !erro && (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {membrosFiltrados.length === 0 ? (
+            <div className="col-span-full p-12 text-center border border-dashed border-zinc-800 rounded-xl text-zinc-500 text-xs font-mono">
+              Nenhum membro encontrado{filtroRole !== 'todos' ? ` com o cargo "${getRoleInfo(filtroRole).label}"` : ''}.
             </div>
-
-            {tecnicosList.length === 0 ? (
-              <div className="p-6 text-center text-zinc-500 text-xs font-mono border border-dashed border-zinc-800 rounded-xl bg-black/20">
-                Nenhum técnico cadastrado nesta área.
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {tecnicosList.map(func => {
-                  const leadsAtribuidos = leads.filter(l => l.atendente === func.nome);
-                  const instalacoesFunc = leadsAtribuidos.filter(l => l.etapa_funil === 'INSTALACAO_FEITA').length;
-                  const pendentesFunc = leadsAtribuidos.filter(l => l.etapa_funil !== 'INSTALACAO_FEITA' && l.status !== 'CANCELADO').length;
-                  const caboGastoEstimado = instalacoesFunc * 150; 
-
-                  return (
-                    <div key={func.id} className="p-4 bg-black/40 border border-zinc-900 hover:border-amber-500/30 transition-colors rounded-2xl space-y-3">
-                      <div className="flex justify-between items-start">
-                        <div>
-                          <h4 className="font-bold text-sm text-white">{func.nome}</h4>
-                          <span className="text-[11px] text-amber-400 font-mono">{func.cargo || 'Técnico de Fibra'}</span>
-                        </div>
-                        <span className={`px-2.5 py-1 rounded-lg border text-[10px] font-mono ${pendentesFunc > 0 ? 'bg-amber-500/10 border-amber-500/30 text-amber-400' : 'bg-zinc-900 border-zinc-800 text-zinc-400'}`}>
-                          {pendentesFunc} OS na Fila
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-2 pt-3 border-t border-zinc-900/60 text-xs font-mono">
-                        <div>
-                          <span className="text-zinc-500 text-[9px] uppercase flex items-center gap-1"><Check className="w-3 h-3"/> Concluídas</span>
-                          <div className="font-bold text-white mt-1">{instalacoesFunc} ativadas</div>
-                        </div>
-                        <div className="text-center">
-                          <span className="text-zinc-500 text-[9px] uppercase flex justify-center items-center gap-1"><Wrench className="w-3 h-3"/> Reparos</span>
-                          <div className="font-bold text-zinc-400 mt-1">0 (Em breve)</div>
-                        </div>
-                        <div className="text-right">
-                          <span className="text-zinc-500 text-[9px] uppercase flex justify-end items-center gap-1"><Cable className="w-3 h-3"/> Drop Gasto</span>
-                          <div className="font-bold text-amber-400 mt-1">~ {caboGastoEstimado}m</div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-      </div>
-
+          ) : (
+            membrosFiltrados.map((membro) => (
+              <CardMembro key={membro.id} membro={membro} />
+            ))
+          )}
+        </div>
+      )}
     </div>
   );
 }

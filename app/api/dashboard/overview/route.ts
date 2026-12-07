@@ -66,12 +66,13 @@ export async function GET(req: Request) {
     try { return await fn(); } catch (e: any) { avisos.push(e.message || nome); return []; }
   };
 
-  const [clientes, leads, contratos, faturas, chamados] = await Promise.all([
+  const [clientes, leads, contratos, faturas, chamados, ordensServico] = await Promise.all([
     tentar('clientes', () => buscarTudo(sb, 'clientes', 'status', empresaId)),
     tentar('leads', () => buscarTudo(sb, 'leads', '*', empresaId)),
     tentar('contratos', () => buscarTudo(sb, 'contratos', 'status, amount', empresaId)),
     tentar('faturas', () => buscarTudo(sb, 'faturas', '*', empresaId)),
     tentar('chamados', () => buscarTudo(sb, 'chamados', 'status', empresaId)),
+    tentar('ordens_servico', () => buscarTudo(sb, 'ordens_servico', 'id, status, created_at', empresaId)),
   ]);
 
   const hoje = hojeBR();
@@ -173,6 +174,21 @@ export async function GET(req: Request) {
   });
   const temDadosGrafico = graficoFaturamento.some(g => g.total > 0);
 
+  // ---- Gráfico de Ordens de Serviço (últimos 6 meses) ----
+  const OS_CONCLUIDA = new Set(['concluida', 'concluída', 'finalizada', 'completed', 'done', 'fechada']);
+  const graficoOS = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(Date.UTC(anoH, mesH - 1 - (5 - i), 1));
+    const chave = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    const doMesOS = ordensServico.filter(os => (soData(os.created_at) || '').startsWith(chave));
+    return {
+      mes: chave,
+      mes_label: `${MESES[d.getUTCMonth()]}/${String(d.getUTCFullYear()).slice(2)}`,
+      total: doMesOS.length,
+      concluidas: doMesOS.filter(os => OS_CONCLUIDA.has(norm(os.status))).length,
+    };
+  });
+  const temDadosOS = graficoOS.some(g => g.total > 0);
+
   const faturasPendentes = fat
     .filter(f => f.aberto)
     .sort((a, b) => (a.venc || '9999').localeCompare(b.venc || '9999'))
@@ -198,6 +214,7 @@ export async function GET(req: Request) {
       recebidoHoje,
       ticketsAbertos,
       graficoFaturamento: temDadosGrafico ? graficoFaturamento : [],
+      graficoOS: temDadosOS ? graficoOS : [],
       faturasPendentes,
       ultimosLeads,
     },

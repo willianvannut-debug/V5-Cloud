@@ -10,15 +10,12 @@ import {
   Users,
   MapPin,
   ShieldCheck,
-  ShieldAlert,
   BarChart3,
   Settings,
   Radio,
   HelpCircle,
   Network,
   LogOut,
-  Moon,
-  Sun,
   CreditCard,
   LifeBuoy,
   UserCheck,
@@ -132,7 +129,6 @@ import {
 } from 'lucide-react';
 import { useSettings } from '../context/SettingsContext';
 import { useAuth } from '../context/AuthContext';
-import { useTheme } from '../context/ThemeContext';
 
 // =============================================
 // TIPO PARA ITEM COM SUBMENU
@@ -156,7 +152,6 @@ export function Sidebar() {
   const pathname = usePathname();
   const { nomeProvedor } = useSettings();
   const { operador, logout } = useAuth();
-  const { theme, setTheme } = useTheme();
 
   const [open, setOpen] = useState(false);
 
@@ -223,6 +218,7 @@ export function Sidebar() {
     {
       name: 'MikroTik', href: '/dashboard/mikrotik', icon: Server, roles: ['gerente', 'superadmin'],
       subMenu: [
+        { name: 'Painel MikroTik', href: '/dashboard/mikrotik', icon: Server, cor: 'text-emerald-400' },
         { name: 'Servidores', href: '/dashboard/mikrotik/servidores', icon: Server, cor: 'text-blue-400' },
         { name: 'Planos PPPoE', href: '/dashboard/mikrotik/planos', icon: Gauge, cor: 'text-cyan-400' },
         { name: 'Pools de IP', href: '/dashboard/mikrotik/pools', icon: Globe, cor: 'text-teal-400' },
@@ -233,25 +229,13 @@ export function Sidebar() {
       ],
     },
 
-    // 5. AUTOMACAO E NOTIFICACOES — ESCONDIDO NO LANÇAMENTO (voltar no futuro)
-    // Para reativar: apague o "/*" da linha abaixo e o "*/" do final do bloco.
-    /*
+    // 5. AUTOMACAO E NOTIFICACOES
     {
-      name: 'Automacao', href: '/dashboard/automacao', icon: Cog, roles: ['gerente', 'superadmin'],
+      name: 'Mensagem', href: '/dashboard/automacao', icon: Cog, roles: ['gerente', 'superadmin'],
       subMenu: [
-        { name: 'Boas-vindas', href: '/dashboard/automacao/boas-vindas', icon: Send, cor: 'text-emerald-400' },
-        { name: 'Aviso Vencimento', href: '/dashboard/automacao/vencimento', icon: BellRing, cor: 'text-yellow-400' },
-        { name: 'Aviso Bloqueio', href: '/dashboard/automacao/bloqueio', icon: AlertTriangle, cor: 'text-red-400' },
-        { name: 'Cancelamento Auto', href: '/dashboard/automacao/cancelamento', icon: XCircle, cor: 'text-red-500' },
-        { name: 'Bot Atendimento', href: '/dashboard/automacao/bot', icon: Bot, cor: 'text-purple-400' },
-        { name: 'WhatsApp API', href: '/dashboard/automacao/whatsapp', icon: MessageSquare, cor: 'text-green-400' },
-        { name: 'SMS', href: '/dashboard/automacao/sms', icon: Smartphone, cor: 'text-blue-400' },
-        { name: 'E-mail Templates', href: '/dashboard/automacao/email', icon: Mail, cor: 'text-cyan-400' },
-        { name: 'Cron Jobs', href: '/dashboard/automacao/cron', icon: Clock, cor: 'text-orange-400' },
-        { name: 'Webhooks', href: '/dashboard/automacao/webhooks', icon: Webhook, cor: 'text-pink-400' },
+        { name: 'Mensagem WhatsApp', href: '/dashboard/automacao/whatsapp-mensagem', icon: MessageSquare, cor: 'text-green-400' },
       ],
     },
-    */
 
     // 6. SUPORTE / ATENDIMENTO
     {
@@ -278,11 +262,6 @@ export function Sidebar() {
     // 8. EQUIPE (vendedores, atendentes e técnicos, código de convite, metas)
     { name: 'Equipe', href: '/dashboard/equipe', icon: UsersRound, roles: ['gerente', 'superadmin'] },
 
-    // SEGURANÇA — Monitoramento de acessos e alertas
-    {
-      name: 'Segurança', href: '/dashboard/seguranca', icon: ShieldAlert, roles: ['superadmin'],
-    },
-
     // 9. PERMISSOES E MULTI-USUARIO — ESCONDIDO NO LANÇAMENTO (voltar no futuro)
     // Para reativar: apague o "/*" da linha abaixo e o "*/" do final do bloco.
     /*
@@ -304,24 +283,24 @@ export function Sidebar() {
     {
       name: 'Relatorios', href: '/dashboard/relatorios', icon: BarChart3, roles: ['gerente', 'superadmin'],
       subMenu: [
-        { name: 'Dashboard Geral', href: '/dashboard/relatorios', icon: LayoutGrid, cor: 'text-emerald-400' },
+        { name: 'Dashboard Geral', href: '/dashboard/relatorios/dashboard', icon: LayoutGrid, cor: 'text-emerald-400' },
+        { name: 'Por Status', href: '/dashboard/relatorios/status', icon: PieChart, cor: 'text-blue-400' },
+        { name: 'Inadimplencia', href: '/dashboard/relatorios/inadimplencia', icon: AlertTriangle, cor: 'text-red-400' },
+        { name: 'Churn', href: '/dashboard/relatorios/churn', icon: TrendingUp, cor: 'text-orange-400' },
+        { name: 'Receita', href: '/dashboard/relatorios/receita', icon: DollarSign, cor: 'text-green-400' },
+        { name: 'Mapa de Calor', href: '/dashboard/relatorios/mapa-calor', icon: Thermometer, cor: 'text-yellow-400' },
+        { name: 'Comparativo', href: '/dashboard/relatorios/comparativo', icon: GitCompare, cor: 'text-cyan-400' },
+        { name: 'SICI / Anatel', href: '/dashboard/relatorios/sici', icon: FileSpreadsheet, cor: 'text-purple-400' },
+        { name: 'Agendar Envio', href: '/dashboard/relatorios/agendar', icon: MailPlus, cor: 'text-pink-400' },
+        { name: 'BI Custom', href: '/dashboard/relatorios/bi', icon: Puzzle, cor: 'text-teal-400' },
       ],
     },
 
     // FATURAS & PAGAMENTOS (area do cliente - historico de pagamentos)
     { name: 'Faturas & Pagamentos', href: '/dashboard/faturas', icon: CreditCard, roles: ['gerente', 'atendente', 'superadmin'] },
 
-    // ROOT MASTER (ADM do V5 Cloud em si — empresas/provedores que assinam o sistema,
-    // nunca os clientes finais de cada provedor)
-    // Clientes/Mapa das EMPRESAS do V5 Cloud agora aparecem dentro da aba
-    // "Clientes" normal (quando quem loga é superadmin/root), e não aqui.
-    {
-      name: 'Root Master', href: '/dashboard/superadmin', icon: ShieldCheck, roles: ['superadmin'],
-      subMenu: [
-        { name: 'Visão Geral', href: '/dashboard/superadmin', icon: ShieldCheck, cor: 'text-emerald-400' },
-        { name: 'Tickets Admin', href: '/dashboard/superadmin/tickets', icon: LifeBuoy, cor: 'text-amber-400' },
-      ],
-    },
+    { name: 'Tickets Admin', href: '/dashboard/superadmin/tickets', icon: LifeBuoy, roles: ['superadmin'] },
+    { name: 'Root Master', href: '/dashboard/superadmin', icon: ShieldCheck, roles: ['superadmin'] },
   ];
 
   const menuInferior: MenuItem[] = [
@@ -329,6 +308,7 @@ export function Sidebar() {
       subMenu: [
         { name: 'Geral', href: '/dashboard/config', icon: Settings, cor: 'text-emerald-400' },
         { name: 'White-Label App', href: '/dashboard/config/white-label', icon: Smartphone, cor: 'text-purple-400' },
+        { name: 'Aplicativos', href: '/dashboard/config/aplicativos', icon: Download, cor: 'text-cyan-400' },
       ],
     },
     { name: 'Help...', href: '/dashboard/help', icon: HelpCircle, roles: ['gerente', 'atendente', 'superadmin'] },
@@ -533,29 +513,6 @@ export function Sidebar() {
 
       {/* RODAPÉ (SAIR E STATUS) */}
       <div className="pt-4 border-t border-zinc-900 space-y-3 shrink-0">
-
-        {/* TOGGLE DE TEMA */}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            title={theme === 'dark' ? 'Mudar para Tema Claro' : 'Mudar para Tema Escuro'}
-            className="flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-zinc-800/60 hover:bg-zinc-700/60 border border-zinc-700/60 text-zinc-300 hover:text-white font-mono text-xs font-bold uppercase transition-all cursor-pointer"
-          >
-            {theme === 'dark' ? (
-              <Sun className="w-4 h-4 shrink-0 text-yellow-400" />
-            ) : (
-              <Moon className="w-4 h-4 shrink-0 text-blue-400" />
-            )}
-            <motion.span
-              className="whitespace-nowrap overflow-hidden"
-              animate={{ opacity: open ? 1 : 0, display: open ? 'inline-block' : 'none' }}
-              transition={{ duration: 0.15 }}
-            >
-              {theme === 'dark' ? 'Tema Claro' : 'Tema Escuro'}
-            </motion.span>
-          </button>
-        </div>
-
         <button
           onClick={logout}
           title="Sair da Conta"

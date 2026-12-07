@@ -58,6 +58,49 @@ export async function POST(req: Request) {
 
         let isAddonIframe = tipoProduto === 'addon_iframe';
 
+        // ✅ PROTEÇÃO CONTRA ASSINATURA DUPLA:
+        // Se é uma assinatura de PLANO (não addon), cancela assinaturas antigas de plano
+        // Se é addon iframe, não toca na assinatura principal do plano
+        const ID_PRECO_IFRAME = process.env.STRIPE_IFRAME_PRICE_ID || process.env.STRIPE_PRICE_ADDON_IFRAME || '';
+
+        if (novoStripeCustomerId && subscriptionId) {
+          try {
+            const todasAssinaturas = await stripe.subscriptions.list({
+              customer: novoStripeCustomerId,
+              status: 'active',
+              limit: 20,
+            });
+
+            for (const sub of todasAssinaturas.data) {
+              if (sub.id === subscriptionId) continue; // Não cancela a nova
+
+              const ehAddonIframe = sub.items.data.some(
+                (item: any) => item.price.id === ID_PRECO_IFRAME
+              );
+
+              if (isAddonIframe) {
+                // Se estamos criando um addon, cancela apenas addons antigos duplicados
+                if (ehAddonIframe) {
+                  await stripe.subscriptions.cancel(sub.id);
+                  console.log(`🗑️ [WEBHOOK] Addon iframe duplicado cancelado: ${sub.id}`);
+                }
+              } else {
+                // Se estamos criando um plano, cancela planos antigos
+                // E se o novo plano é Scale/Enterprise, cancela o addon também (já incluso)
+                if (!ehAddonIframe) {
+                  await stripe.subscriptions.cancel(sub.id);
+                  console.log(`🗑️ [WEBHOOK] Plano antigo cancelado: ${sub.id} (substituído por ${subscriptionId})`);
+                } else if (planoComprado === 'scale' || planoComprado === 'enterprise') {
+                  await stripe.subscriptions.cancel(sub.id);
+                  console.log(`🗑️ [WEBHOOK] Addon iframe cancelado — já incluso no ${planoComprado.toUpperCase()}`);
+                }
+              }
+            }
+          } catch (cancelError: any) {
+            console.error('⚠️ Erro ao cancelar assinaturas antigas:', cancelError.message);
+          }
+        }
+
         if (subscriptionId) {
           try {
             const subscription = await stripe.subscriptions.retrieve(subscriptionId, {

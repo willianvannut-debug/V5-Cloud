@@ -1,303 +1,468 @@
 // ================================================================================
-// 📊 RELATÓRIOS - DASHBOARD GERAL - V5 CLOUD
+// 📊 RELATÓRIOS - V5 CLOUD (Dados Reais do Supabase)
 // app/dashboard/relatorios/page.tsx
 // ================================================================================
 
 "use client"
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  BarChart3, DollarSign, Users, TrendingUp,
-  MapPin, AlertTriangle, RefreshCw,
-  WifiOff, UserCheck, UserX, Package
+  BarChart3,
+  Users,
+  ClipboardList,
+  Star,
+  Megaphone,
+  Download,
+  Calendar,
+  RefreshCw,
+  Tag,
+  Lock,
+  Search,
+  ChevronDown,
+  Loader2,
+  FileText,
+  AlertCircle,
 } from 'lucide-react';
+import { useSettings } from '@/context/SettingsContext';
+import { useAuth } from '@/context/AuthContext';
 
-const moeda = (v: number) =>
-  new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0);
+// ---------------------------------------------------------------------------
+// Tipos
+// ---------------------------------------------------------------------------
+type TipoRelatorio = 'clientes' | 'os' | 'avaliacoes' | 'leads';
 
-const pct = (a: number, b: number) =>
-  b === 0 ? 0 : Math.round((a / b) * 100);
+type ResumoAPI = {
+  total: number;
+  tipo: string;
+  periodo: string;
+};
 
-function KpiCard({ icon: Icon, label, value, sub, color = 'emerald' }: {
-  icon: any; label: string; value: string | number; sub?: string; color?: string;
-}) {
-  const cores: Record<string, string> = {
-    emerald: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
-    blue:    'text-blue-400 bg-blue-500/10 border-blue-500/20',
-    red:     'text-red-400 bg-red-500/10 border-red-500/20',
-    amber:   'text-amber-400 bg-amber-500/10 border-amber-500/20',
-    purple:  'text-purple-400 bg-purple-500/10 border-purple-500/20',
-    cyan:    'text-cyan-400 bg-cyan-500/10 border-cyan-500/20',
-  };
-  return (
-    <div className={`rounded-xl border p-4 space-y-2 ${cores[color] || cores.emerald}`}>
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-mono uppercase tracking-widest opacity-70">{label}</span>
-        <Icon className="w-4 h-4 opacity-60" />
-      </div>
-      <div className="text-2xl font-black font-mono">{value}</div>
-      {sub && <div className="text-[11px] opacity-60 font-mono">{sub}</div>}
-    </div>
-  );
+// ---------------------------------------------------------------------------
+// Configuração de abas
+// ---------------------------------------------------------------------------
+const ABAS: { id: TipoRelatorio; label: string; icon: React.ReactNode; desc: string }[] = [
+  { id: 'clientes', label: 'Clientes', icon: <Users className="w-4 h-4" />, desc: 'Base de clientes cadastrados' },
+  { id: 'os', label: 'Ordens de Serviço', icon: <ClipboardList className="w-4 h-4" />, desc: 'Histórico de OS abertas e concluídas' },
+  { id: 'avaliacoes', label: 'Avaliações', icon: <Star className="w-4 h-4" />, desc: 'Avaliações dos técnicos pelos clientes' },
+  { id: 'leads', label: 'Leads', icon: <Megaphone className="w-4 h-4" />, desc: 'Leads captados e status de conversão' },
+];
+
+// ---------------------------------------------------------------------------
+// Colunas exibidas na tabela por tipo
+// ---------------------------------------------------------------------------
+const COLUNAS: Record<TipoRelatorio, { key: string; label: string; format?: (v: any) => string }[]> = {
+  clientes: [
+    { key: 'nome', label: 'Nome' },
+    { key: 'cpf', label: 'CPF' },
+    { key: 'telefone', label: 'Telefone' },
+    { key: 'email', label: 'E-mail' },
+    { key: 'cidade', label: 'Cidade' },
+    { key: 'status', label: 'Status' },
+    { key: 'created_at', label: 'Cadastro', format: formatarData },
+  ],
+  os: [
+    { key: 'numero', label: 'Número' },
+    { key: 'tipo', label: 'Tipo' },
+    { key: 'status', label: 'Status' },
+    { key: 'descricao', label: 'Descrição' },
+    { key: 'agendada_para', label: 'Agendada', format: formatarData },
+    { key: 'concluida_em', label: 'Concluída', format: formatarData },
+    { key: 'created_at', label: 'Criada em', format: formatarData },
+  ],
+  avaliacoes: [
+    { key: 'nota', label: 'Nota' },
+    { key: 'comentario', label: 'Comentário' },
+    { key: 'ordem_servico_id', label: 'OS ID' },
+    { key: 'created_at', label: 'Data', format: formatarData },
+  ],
+  leads: [
+    { key: 'nome', label: 'Nome' },
+    { key: 'whatsapp', label: 'WhatsApp' },
+    { key: 'cep', label: 'CEP' },
+    { key: 'perfil', label: 'Perfil' },
+    { key: 'status', label: 'Status' },
+    { key: 'atendente', label: 'Atendente' },
+    { key: 'tecnico', label: 'Técnico' },
+    { key: 'plano_escolhido', label: 'Plano' },
+    { key: 'created_at', label: 'Captado em', format: formatarData },
+  ],
+};
+
+function formatarData(val: any): string {
+  if (!val) return '—';
+  try {
+    return new Date(val).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  } catch {
+    return String(val);
+  }
 }
 
-function BarraPct({ label, valor, total, color = 'emerald' }: {
-  label: string; valor: number; total: number; color?: string;
-}) {
-  const p = pct(valor, total);
-  const cores: Record<string, string> = {
-    emerald: 'bg-emerald-500', blue: 'bg-blue-500',
-    red: 'bg-red-500', amber: 'bg-amber-500',
-  };
-  return (
-    <div className="space-y-1">
-      <div className="flex justify-between text-xs font-mono">
-        <span className="text-zinc-400">{label}</span>
-        <span className="text-white font-bold">{valor} <span className="text-zinc-500">({p}%)</span></span>
-      </div>
-      <div className="h-2 bg-zinc-800 rounded-full overflow-hidden">
-        <div className={`h-full ${cores[color] || cores.emerald} rounded-full transition-all`}
-          style={{ width: `${p}%` }} />
-      </div>
-    </div>
-  );
-}
+// ---------------------------------------------------------------------------
+// Componente principal
+// ---------------------------------------------------------------------------
+export default function RelatoriosPage() {
+  const { planoAtivo: planoAtivoSettings } = useSettings();
+  const { operador, empresa } = useAuth();
 
-export default function RelatoriosDashboard() {
-  const [clientes, setClientes]   = useState<any[]>([]);
-  const [contratos, setContratos] = useState<any[]>([]);
-  const [leads, setLeads]         = useState<any[]>([]);
-  const [carregando, setCarregando] = useState(true);
-  const [atualizadoEm, setAtualizadoEm] = useState(new Date());
-  const [abaSemCob, setAbaSemCob] = useState<'lista' | 'bairros'>('lista');
+  const [abaAtiva, setAbaAtiva] = useState<TipoRelatorio>('clientes');
+  const [dados, setDados] = useState<any[]>([]);
+  const [resumo, setResumo] = useState<ResumoAPI | null>(null);
+  const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState('');
+  const [dataInicio, setDataInicio] = useState('');
+  const [dataFim, setDataFim] = useState('');
+  const [busca, setBusca] = useState('');
+  const [baixando, setBaixando] = useState(false);
 
-  const carregar = async () => {
+  // Plano
+  const planoDoContexto = empresa?.plano || operador?.empresa?.plano || planoAtivoSettings || 'essencial';
+  const planoAtualFormatado = String(planoDoContexto).toLowerCase().trim();
+  const isSuperAdmin = typeof window !== 'undefined' && localStorage.getItem('v5_role') === 'superadmin';
+  const temAcessoRelatorios = isSuperAdmin || (planoAtualFormatado !== 'essencial');
+
+  // ---------------------------------------------------------------------------
+  // Buscar dados
+  // ---------------------------------------------------------------------------
+  const buscarDados = useCallback(async (tipo: TipoRelatorio) => {
     setCarregando(true);
+    setErro('');
     try {
-      const [resC, resCt, resL] = await Promise.all([
-        fetch('/api/clientes', { credentials: 'include', cache: 'no-store' }),
-        fetch('/api/contratos', { credentials: 'include', cache: 'no-store' }),
-        fetch('/api/leads',    { credentials: 'include', cache: 'no-store' }),
-      ]);
+      const params = new URLSearchParams({ tipo });
+      if (dataInicio) params.set('dataInicio', dataInicio);
+      if (dataFim) params.set('dataFim', dataFim);
 
-      if (resC.ok) {
-        const d = await resC.json();
-        setClientes(Array.isArray(d) ? d : d.clientes || d.data || []);
+      const res = await fetch(`/api/relatorios?${params.toString()}`);
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.erro || `Erro ${res.status}`);
       }
-      if (resCt.ok) {
-        const d = await resCt.json();
-        setContratos(Array.isArray(d) ? d : d.contratos || d.data || []);
-      }
-      if (resL.ok) {
-        const d = await resL.json();
-        setLeads(Array.isArray(d) ? d : d.leads || d.data || []);
-      }
-    } catch (e) {
-      console.error('Erro ao carregar dados do relatório:', e);
+
+      const json = await res.json();
+      setDados(json.dados || []);
+      setResumo(json.resumo || null);
+    } catch (e: any) {
+      setErro(e.message || 'Erro ao buscar relatório');
+      setDados([]);
+      setResumo(null);
     } finally {
       setCarregando(false);
-      setAtualizadoEm(new Date());
+    }
+  }, [dataInicio, dataFim]);
+
+  // Carrega ao mudar aba ou filtros
+  useEffect(() => {
+    if (temAcessoRelatorios) {
+      buscarDados(abaAtiva);
+    }
+  }, [abaAtiva, buscarDados, temAcessoRelatorios]);
+
+  // ---------------------------------------------------------------------------
+  // Download CSV
+  // ---------------------------------------------------------------------------
+  const baixarCSV = async () => {
+    setBaixando(true);
+    try {
+      const params = new URLSearchParams({ tipo: abaAtiva, formato: 'csv' });
+      if (dataInicio) params.set('dataInicio', dataInicio);
+      if (dataFim) params.set('dataFim', dataFim);
+
+      const res = await fetch(`/api/relatorios?${params.toString()}`);
+      if (!res.ok) throw new Error('Erro ao gerar CSV');
+
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `relatorio_${abaAtiva}_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (e: any) {
+      setErro(e.message || 'Erro ao baixar CSV');
+    } finally {
+      setBaixando(false);
     }
   };
 
-  useEffect(() => { carregar(); }, []);
+  // ---------------------------------------------------------------------------
+  // Filtro local por busca
+  // ---------------------------------------------------------------------------
+  const dadosFiltrados = busca.trim()
+    ? dados.filter((item) => {
+        const texto = JSON.stringify(item).toLowerCase();
+        return texto.includes(busca.toLowerCase());
+      })
+    : dados;
 
-  // ── Métricas clientes ──────────────────────────────────────────────────────
-  const totalClientes        = clientes.length;
-  const clientesAtivos       = clientes.filter(c => ['ativo','active','ativa'].includes((c.status||'').toLowerCase())).length;
-  const clientesInadimpl     = clientes.filter(c => ['inadimplente','bloqueado','suspenso'].includes((c.status||'').toLowerCase())).length;
-  const clientesCancelados   = clientes.filter(c => ['cancelado','inativo'].includes((c.status||'').toLowerCase())).length;
-
-  // ── Métricas contratos / receita ───────────────────────────────────────────
-  const totalContratos = contratos.length;
-  const receitaMensal  = contratos.reduce((acc, c) => {
-    const v = parseFloat(c.valor || c.planoValor || c.mensalidade || 0);
-    return acc + (isNaN(v) ? 0 : v);
-  }, 0);
-
-  // ── Métricas leads ─────────────────────────────────────────────────────────
-  const totalLeads        = leads.length;
-  const leadsConvertidos  = leads.filter(l => ['convertido','cliente','instalado','INSTALAÇÃO FEITA','INSTALACAO_FEITA'].includes((l.status || l.etapa_funil || ''))).length;
-  const leadsEmNegoc      = leads.filter(l => ['EM CONTATO','AGENDADO','negociacao','proposta'].includes((l.status || l.etapa_funil || ''))).length;
-  const leadsPerdidos     = leads.filter(l => ['NAO CONVERTIDO','perdido','sem interesse'].includes((l.status || l.etapa_funil || ''))).length;
-  const taxaConversao     = pct(leadsConvertidos, totalLeads);
-
-  // ── Viabilidade dos leads ──────────────────────────────────────────────────
-  const leadsComViabilidade = leads.filter(l =>
-    (l.status || '').toUpperCase() === 'COM COBERTURA' ||
-    l.temCobertura === true || l.cobertura === true ||
-    l.semCobertura === false || l.viabilidade?.temCobertura === true
-  ).length;
-  const leadsSemViabilidade = leads.filter(l =>
-    (l.status || '').toUpperCase() === 'SEM COBERTURA' ||
-    l.temCobertura === false || l.cobertura === false ||
-    l.semCobertura === true || l.viabilidade?.temCobertura === false
-  ).length;
-  const leadsSemInfo = Math.max(0, totalLeads - leadsComViabilidade - leadsSemViabilidade);
-
-  // ── Leads sem cobertura ────────────────────────────────────────────────────
-  const leadsSemCob = useMemo(() => leads.filter(l =>
-    l.semCobertura === true ||
-    l.cobertura === false ||
-    l.temCobertura === false ||
-    (l.status || '').toUpperCase() === 'SEM COBERTURA' ||
-    l.viabilidade?.temCobertura === false
-  ), [leads]);
-
-  const porBairro = useMemo(() => {
-    const m: Record<string, number> = {};
-    leadsSemCob.forEach(l => {
-      const b = l.bairro || l.viabilidade?.bairro || l.endereco?.bairro || 'Não informado';
-      m[b] = (m[b] || 0) + 1;
-    });
-    return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 10);
-  }, [leadsSemCob]);
-
-  if (carregando) return (
-    <div className="flex items-center justify-center min-h-[60vh] font-mono">
-      <div className="text-center space-y-3">
-        <RefreshCw className="w-8 h-8 text-emerald-400 animate-spin mx-auto" />
-        <p className="text-zinc-500 text-sm">Carregando relatório...</p>
-      </div>
-    </div>
-  );
-
-  return (
-    <div className="p-4 md:p-6 space-y-6 max-w-6xl mx-auto font-mono">
-
-      {/* Cabeçalho */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-xl font-black uppercase tracking-widest text-white flex items-center gap-2">
-            <BarChart3 className="w-5 h-5 text-emerald-400" /> Dashboard Geral
-          </h1>
-          <p className="text-xs text-zinc-500 mt-0.5">
-            Atualizado às {atualizadoEm.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+  // ---------------------------------------------------------------------------
+  // Bloqueio plano essencial
+  // ---------------------------------------------------------------------------
+  if (!temAcessoRelatorios) {
+    return (
+      <div className="p-6 md:p-10 min-h-screen bg-[#0a0a0a] flex items-center justify-center font-sans w-full">
+        <div className="max-w-md w-full border border-zinc-800 bg-zinc-900/60 p-8 rounded-2xl backdrop-blur text-center shadow-2xl space-y-4">
+          <div className="w-16 h-16 bg-red-500/10 rounded-full flex items-center justify-center mx-auto border border-red-500/20">
+            <Lock className="w-8 h-8 text-red-400" />
+          </div>
+          <h2 className="text-2xl font-black font-mono text-white uppercase tracking-tight">
+            Recurso Indisponível no Plano Essencial
+          </h2>
+          <p className="text-zinc-400 text-sm leading-relaxed">
+            Os relatórios estão disponíveis a partir do plano <strong className="text-emerald-400">PRO</strong>.
           </p>
         </div>
-        <button onClick={carregar}
-          className="flex items-center gap-2 px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs transition-colors">
-          <RefreshCw className="w-3.5 h-3.5" /> Atualizar
-        </button>
       </div>
+    );
+  }
 
-      {/* KPIs principais */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <KpiCard icon={Users}      label="Clientes Ativos"  value={clientesAtivos}       sub={`de ${totalClientes} total`}         color="emerald" />
-        <KpiCard icon={DollarSign} label="Receita Mensal"   value={moeda(receitaMensal)} sub={`${totalContratos} contratos`}       color="blue"    />
-        <KpiCard icon={AlertTriangle} label="Inadimplentes" value={clientesInadimpl}     sub={`${pct(clientesInadimpl,totalClientes)}% da base`} color="red" />
-        <KpiCard icon={TrendingUp} label="Conversão Leads"  value={`${taxaConversao}%`}  sub={`${leadsConvertidos} de ${totalLeads}`} color="purple" />
+  // ---------------------------------------------------------------------------
+  // Helpers de renderização
+  // ---------------------------------------------------------------------------
+  const abaInfo = ABAS.find((a) => a.id === abaAtiva)!;
+  const colunas = COLUNAS[abaAtiva];
+
+  const renderStatusBadge = (status: string) => {
+    const s = String(status || '').toLowerCase();
+    let cor = 'bg-zinc-800 text-zinc-300 border-zinc-700';
+    if (s === 'ativo' || s === 'concluida' || s === 'convertido') cor = 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30';
+    else if (s === 'pendente' || s === 'aberta' || s === 'novo') cor = 'bg-amber-500/10 text-amber-400 border-amber-500/30';
+    else if (s === 'cancelada' || s === 'inativo' || s === 'perdido') cor = 'bg-red-500/10 text-red-400 border-red-500/30';
+    else if (s === 'em_andamento' || s === 'em andamento') cor = 'bg-blue-500/10 text-blue-400 border-blue-500/30';
+    return (
+      <span className={`px-2 py-0.5 rounded-lg text-[10px] uppercase font-bold border ${cor}`}>
+        {status || '—'}
+      </span>
+    );
+  };
+
+  const renderNota = (nota: number) => {
+    return (
+      <div className="flex items-center gap-1">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <Star key={n} className={`w-3.5 h-3.5 ${n <= nota ? 'text-amber-400 fill-amber-400' : 'text-zinc-700'}`} />
+        ))}
+        <span className="text-xs text-zinc-400 ml-1">({nota})</span>
       </div>
+    );
+  };
 
-      {/* Grid status clientes + funil leads */}
-      <div className="grid md:grid-cols-2 gap-4">
-        <div className="bg-zinc-900/60 border border-zinc-800 rounded-xl p-4 space-y-4">
-          <h2 className="text-xs font-bold uppercase tracking-widest text-emerald-500">Viabilidade dos Leads</h2>
-          <div className="space-y-3">
-            <BarraPct label="Com Cobertura"  valor={leadsComViabilidade} total={totalLeads} color="emerald" />
-            <BarraPct label="Sem Cobertura"  valor={leadsSemViabilidade} total={totalLeads} color="red"     />
-            <BarraPct label="Não Verificado" valor={Math.max(0, leadsSemInfo)} total={totalLeads} color="amber" />
-          </div>
-          <div className="pt-2 border-t border-zinc-800 grid grid-cols-3 gap-2 text-center">
-            {[['Com Cob.', leadsComViabilidade, 'text-emerald-400'],['Sem Cob.', leadsSemViabilidade, 'text-red-400'],['Sem Info', Math.max(0,leadsSemInfo), 'text-amber-400']].map(([l,v,cl]) => (
-              <div key={String(l)}><div className={`text-lg font-black ${cl}`}>{v}</div><div className="text-[10px] text-zinc-500">{l}</div></div>
-            ))}
-          </div>
+  const renderCelula = (item: any, col: (typeof colunas)[0]) => {
+    const val = item[col.key];
+    if (col.key === 'status') return renderStatusBadge(val);
+    if (col.key === 'nota' && abaAtiva === 'avaliacoes') return renderNota(val);
+    if (col.format) return <span>{col.format(val)}</span>;
+    if (val === null || val === undefined) return <span className="text-zinc-600">—</span>;
+    // Truncar textos longos
+    const str = String(val);
+    if (str.length > 60) return <span title={str}>{str.slice(0, 57)}...</span>;
+    return <span>{str}</span>;
+  };
+
+  // ---------------------------------------------------------------------------
+  // Render
+  // ---------------------------------------------------------------------------
+  return (
+    <div className="p-8 space-y-6 bg-[#0a0a0a] min-h-screen text-zinc-50 font-sans w-full">
+
+      {/* Header */}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+        <div>
+          <h1 className="text-2xl font-black uppercase tracking-tight font-mono text-white flex items-center gap-2">
+            <BarChart3 className="w-6 h-6 text-emerald-400" /> Relatórios
+          </h1>
+          <p className="text-zinc-400 text-sm mt-0.5">
+            Dados reais consolidados — Clientes, OS, Avaliações e Leads.
+          </p>
         </div>
 
-        <div className="bg-zinc-900/60 border border-zinc-800 rounded-xl p-4 space-y-4">
-          <h2 className="text-xs font-bold uppercase tracking-widest text-emerald-500">Funil de Leads</h2>
-          <div className="space-y-3">
-            <BarraPct label="Em Negociação" valor={leadsEmNegoc}     total={totalLeads} color="blue"    />
-            <BarraPct label="Convertidos"   valor={leadsConvertidos} total={totalLeads} color="emerald" />
-            <BarraPct label="Perdidos"      valor={leadsPerdidos}    total={totalLeads} color="red"     />
-          </div>
-          <div className="pt-2 border-t border-zinc-800 grid grid-cols-3 gap-2 text-center">
-            {[['Total', totalLeads, 'text-white'],['Convertidos', leadsConvertidos, 'text-emerald-400'],['Perdidos', leadsPerdidos, 'text-red-400']].map(([l,v,cl]) => (
-              <div key={String(l)}><div className={`text-lg font-black ${cl}`}>{v}</div><div className="text-[10px] text-zinc-500">{l}</div></div>
-            ))}
-          </div>
-        </div>
+        <span className="px-3.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-mono text-emerald-400 font-bold uppercase flex items-center gap-2">
+          <Tag className="w-3.5 h-3.5" /> Plano {planoAtualFormatado.toUpperCase()}
+        </span>
       </div>
 
-      {/* Leads sem cobertura */}
-      <div className="bg-zinc-900/60 border border-amber-500/30 rounded-xl p-4 space-y-4">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <div className="flex items-center gap-2">
-            <MapPin className="w-4 h-4 text-amber-400" />
-            <h2 className="text-xs font-bold uppercase tracking-widest text-amber-400">Leads Sem Cobertura</h2>
-            <span className="bg-amber-500/20 text-amber-400 text-[10px] font-bold px-2 py-0.5 rounded-full">{leadsSemCob.length}</span>
-          </div>
-          <div className="flex gap-1">
-            {(['lista','bairros'] as const).map(t => (
-              <button key={t} onClick={() => setAbaSemCob(t)}
-                className={`px-3 py-1 rounded-lg text-[11px] font-bold uppercase transition-colors ${abaSemCob===t ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40' : 'text-zinc-500 hover:text-zinc-300'}`}>
-                {t === 'lista' ? 'Lista' : 'Por Bairro'}
-              </button>
-            ))}
-          </div>
-        </div>
+      {/* Abas */}
+      <div className="flex flex-wrap gap-2">
+        {ABAS.map((aba) => (
+          <button
+            key={aba.id}
+            onClick={() => { setAbaAtiva(aba.id); setBusca(''); }}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-mono uppercase font-bold transition-all cursor-pointer border ${
+              abaAtiva === aba.id
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                : 'bg-zinc-900/60 border-zinc-800 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
+            }`}
+          >
+            {aba.icon}
+            {aba.label}
+          </button>
+        ))}
+      </div>
 
-        {leadsSemCob.length === 0 ? (
-          <div className="text-center py-8 text-zinc-500 text-sm">
-            <WifiOff className="w-8 h-8 mx-auto mb-2 opacity-30" />
-            Nenhum lead sem cobertura registrado
-          </div>
-        ) : abaSemCob === 'lista' ? (
-          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-            {leadsSemCob.slice(0, 50).map((l: any, i: number) => (
-              <div key={l.id || i} className="flex items-center justify-between bg-zinc-800/60 rounded-lg px-3 py-2 text-xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  <WifiOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-white font-bold truncate">{l.nome || l.name || 'Sem nome'}</div>
-                    <div className="text-zinc-500 truncate">
-                      {[l.endereco?.rua || l.rua, l.bairro || l.endereco?.bairro, l.cidade || l.endereco?.cidade].filter(Boolean).join(', ') || 'Endereço não informado'}
-                    </div>
-                  </div>
-                </div>
-                <div className="text-zinc-500 shrink-0 ml-2">{l.telefone || l.whatsapp || '—'}</div>
+      {/* Cards resumo */}
+      {resumo && !carregando && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <Card className="border border-zinc-900 bg-zinc-900/40 backdrop-blur">
+            <CardContent className="p-5 flex flex-col justify-between h-28">
+              <div className="flex justify-between items-center text-zinc-400">
+                <span className="text-xs font-mono uppercase tracking-wider">Total de Registros</span>
+                <FileText className="w-4 h-4 text-emerald-400" />
               </div>
-            ))}
-            {leadsSemCob.length > 50 && <div className="text-center text-xs text-zinc-500 py-2">+{leadsSemCob.length - 50} leads não exibidos</div>}
-          </div>
-        ) : (
-          <div className="space-y-2">
-            <p className="text-xs text-zinc-500">Regiões com maior demanda reprimida — oportunidades de expansão:</p>
-            {porBairro.length === 0
-              ? <div className="text-zinc-600 text-xs text-center py-4">Sem dados de bairro disponíveis</div>
-              : porBairro.map(([bairro, qtd]) => (
-                <div key={bairro}>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="text-zinc-300 flex items-center gap-1"><MapPin className="w-3 h-3 text-amber-400" />{bairro}</span>
-                    <span className="text-amber-400 font-bold">{qtd} leads</span>
-                  </div>
-                  <div className="h-2 bg-zinc-800 rounded-full overflow-hidden">
-                    <div className="h-full bg-amber-500 rounded-full" style={{ width: `${pct(qtd, leadsSemCob.length)}%` }} />
-                  </div>
-                </div>
-              ))
-            }
-          </div>
-        )}
+              <h3 className="text-3xl font-black font-mono text-white">{resumo.total}</h3>
+            </CardContent>
+          </Card>
 
-        {leadsSemCob.length > 0 && (
-          <div className="pt-3 border-t border-zinc-800 bg-amber-500/5 rounded-lg p-3">
-            <p className="text-[11px] text-amber-300">
-              💡 <strong>{leadsSemCob.length} leads</strong> aguardam expansão da rede.
-              {porBairro[0] && ` O bairro "${porBairro[0][0]}" tem a maior demanda (${porBairro[0][1]} leads).`}
-            </p>
+          <Card className="border border-zinc-900 bg-zinc-900/40 backdrop-blur">
+            <CardContent className="p-5 flex flex-col justify-between h-28">
+              <div className="flex justify-between items-center text-zinc-400">
+                <span className="text-xs font-mono uppercase tracking-wider">Tipo</span>
+                {abaInfo.icon}
+              </div>
+              <h3 className="text-lg font-black font-mono text-emerald-400 uppercase">{abaInfo.label}</h3>
+            </CardContent>
+          </Card>
+
+          <Card className="border border-zinc-900 bg-zinc-900/40 backdrop-blur">
+            <CardContent className="p-5 flex flex-col justify-between h-28">
+              <div className="flex justify-between items-center text-zinc-400">
+                <span className="text-xs font-mono uppercase tracking-wider">Período</span>
+                <Calendar className="w-4 h-4 text-emerald-400" />
+              </div>
+              <h3 className="text-sm font-bold font-mono text-white">{resumo.periodo}</h3>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Filtros e ações */}
+      <Card className="border border-zinc-900 bg-zinc-900/40 backdrop-blur">
+        <CardHeader className="border-b border-zinc-900/85 pb-4">
+          <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+            <CardTitle className="text-xs uppercase font-mono tracking-wide text-zinc-400 flex items-center gap-2">
+              {abaInfo.icon}
+              <span className="text-emerald-400">{abaInfo.label}</span> — {abaInfo.desc}
+            </CardTitle>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {/* Busca */}
+              <div className="flex items-center gap-2 bg-black/40 border border-zinc-800 rounded-xl px-3 py-1.5">
+                <Search className="w-3.5 h-3.5 text-zinc-500" />
+                <input
+                  type="text"
+                  placeholder="Buscar..."
+                  value={busca}
+                  onChange={(e) => setBusca(e.target.value)}
+                  className="bg-transparent text-white text-xs font-mono focus:outline-none w-32"
+                />
+              </div>
+
+              {/* Período */}
+              <div className="flex items-center gap-2 text-xs font-mono text-zinc-400 bg-black/40 border border-zinc-800 rounded-xl px-3 py-1.5">
+                <Calendar className="w-3.5 h-3.5 text-zinc-500" />
+                <input
+                  type="date"
+                  value={dataInicio}
+                  onChange={(e) => setDataInicio(e.target.value)}
+                  className="bg-transparent text-white focus:outline-none text-xs"
+                />
+                <span>até</span>
+                <input
+                  type="date"
+                  value={dataFim}
+                  onChange={(e) => setDataFim(e.target.value)}
+                  className="bg-transparent text-white focus:outline-none text-xs"
+                />
+              </div>
+
+              {/* Atualizar */}
+              <button
+                onClick={() => buscarDados(abaAtiva)}
+                disabled={carregando}
+                className="p-2 rounded-xl border bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800 transition-all cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-4 h-4 ${carregando ? 'animate-spin' : ''}`} />
+              </button>
+
+              {/* Download */}
+              <button
+                onClick={baixarCSV}
+                disabled={baixando || dados.length === 0}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono uppercase font-bold flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {baixando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                Baixar CSV
+              </button>
+            </div>
           </div>
-        )}
-      </div>
+        </CardHeader>
 
-      {/* KPIs secundários */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <KpiCard icon={Package}  label="Total Contratos"    value={totalContratos}                          color="cyan"    />
-        <KpiCard icon={UserCheck} label="Taxa Ativação"     value={`${pct(clientesAtivos,totalClientes)}%`} color="emerald" />
-        <KpiCard icon={UserX}    label="Taxa Cancelamento"  value={`${pct(clientesCancelados,totalClientes)}%`} color="red" />
-        <KpiCard icon={WifiOff}  label="Sem Cobertura"      value={leadsSemCob.length} sub="oportunidades"  color="amber"   />
-      </div>
+        <CardContent className="p-0">
+          {/* Loading */}
+          {carregando && (
+            <div className="flex items-center justify-center py-20">
+              <Loader2 className="w-6 h-6 text-emerald-400 animate-spin" />
+              <span className="ml-3 text-sm font-mono text-zinc-400">Carregando relatório...</span>
+            </div>
+          )}
 
+          {/* Erro */}
+          {erro && !carregando && (
+            <div className="flex items-center justify-center py-12 gap-3">
+              <AlertCircle className="w-5 h-5 text-red-400" />
+              <span className="text-sm font-mono text-red-400">{erro}</span>
+            </div>
+          )}
+
+          {/* Tabela */}
+          {!carregando && !erro && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-zinc-900 text-[11px] font-mono uppercase tracking-wider text-zinc-500 bg-black/20">
+                    <th className="p-4 text-center w-12">#</th>
+                    {colunas.map((col) => (
+                      <th key={col.key} className="p-4">{col.label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-900/50 text-xs font-mono">
+                  {dadosFiltrados.length === 0 ? (
+                    <tr>
+                      <td colSpan={colunas.length + 1} className="p-12 text-center text-zinc-500">
+                        Nenhum registro encontrado{busca ? ` para "${busca}"` : ''}.
+                      </td>
+                    </tr>
+                  ) : (
+                    dadosFiltrados.map((item, idx) => (
+                      <tr key={item.id || idx} className="hover:bg-zinc-900/30 transition-colors">
+                        <td className="p-4 text-center text-zinc-600">{idx + 1}</td>
+                        {colunas.map((col) => (
+                          <td key={col.key} className="p-4">
+                            {renderCelula(item, col)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Rodapé */}
+          {!carregando && !erro && dadosFiltrados.length > 0 && (
+            <div className="border-t border-zinc-900 px-4 py-3 flex items-center justify-between">
+              <span className="text-[11px] font-mono text-zinc-500">
+                {dadosFiltrados.length} registro{dadosFiltrados.length !== 1 ? 's' : ''} exibido{dadosFiltrados.length !== 1 ? 's' : ''}
+                {busca && ` (filtrado de ${dados.length})`}
+              </span>
+              <span className="text-[11px] font-mono text-zinc-600">
+                V5 Cloud — Relatório {abaInfo.label}
+              </span>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

@@ -12,17 +12,14 @@ import {
 import {
   Users,
   UserPlus,
-  DollarSign,
-  TrendingUp,
-  AlertTriangle,
   FileText,
   Clock,
   Ban,
   CheckCircle,
   Loader2,
-  BarChart3,
   Headphones,
   RefreshCw,
+  Wrench,
 } from 'lucide-react';
 
 // ============================================================
@@ -66,6 +63,12 @@ interface DashboardData {
     total: number;
     recebido: number;
     vencido: number;
+  }>;
+  graficoOS: Array<{
+    mes: string;
+    mes_label: string;
+    total: number;
+    concluidas: number;
   }>;
   faturasPendentes: Array<{
     id: string;
@@ -126,13 +129,13 @@ function statusBadge(status: string) {
 }
 
 // ============================================================
-// Barra do gráfico simples (sem dependências externas)
+// Gráfico de barras — Ordens de Serviço
 // ============================================================
-function SimpleBarChart({ data }: { data: DashboardData['graficoFaturamento'] }) {
+function OSBarChart({ data }: { data: DashboardData['graficoOS'] }) {
   if (!data || data.length === 0) {
     return (
       <div className="flex items-center justify-center h-48 text-zinc-500 font-mono text-sm">
-        Sem dados de faturamento
+        Sem dados de ordens de serviço
       </div>
     );
   }
@@ -142,7 +145,7 @@ function SimpleBarChart({ data }: { data: DashboardData['graficoFaturamento'] })
     <div className="flex items-end gap-2 h-48 px-2">
       {data.map((item, i) => {
         const totalH = ((Number(item.total) || 0) / maxVal) * 100;
-        const recebidoH = ((Number(item.recebido) || 0) / maxVal) * 100;
+        const concluidasH = ((Number(item.concluidas) || 0) / maxVal) * 100;
         return (
           <div key={i} className="flex-1 flex flex-col items-center gap-1">
             <div className="w-full flex flex-col items-center justify-end h-40 relative">
@@ -151,10 +154,10 @@ function SimpleBarChart({ data }: { data: DashboardData['graficoFaturamento'] })
                 className="w-full bg-zinc-700/50 rounded-t relative"
                 style={{ height: `${totalH}%`, minHeight: totalH > 0 ? '4px' : '0' }}
               >
-                {/* Barra recebido sobreposta */}
+                {/* Barra concluídas sobreposta */}
                 <div
                   className="absolute bottom-0 left-0 w-full bg-emerald-500/70 rounded-t"
-                  style={{ height: `${totalH > 0 ? (recebidoH / totalH) * 100 : 0}%` }}
+                  style={{ height: `${totalH > 0 ? (concluidasH / totalH) * 100 : 0}%` }}
                 />
               </div>
             </div>
@@ -162,7 +165,7 @@ function SimpleBarChart({ data }: { data: DashboardData['graficoFaturamento'] })
               {item.mes_label}
             </span>
             <span className="text-[10px] font-mono text-zinc-400">
-              {formatCurrency(Number(item.total) || 0)}
+              {item.total} OS
             </span>
           </div>
         );
@@ -213,6 +216,7 @@ export default function VisaoGeralPage() {
         recebidoHoje: d?.recebidoHoje || { valor: 0, quantidade: 0 },
         ticketsAbertos: d?.ticketsAbertos || 0,
         graficoFaturamento: d?.graficoFaturamento || [],
+        graficoOS: d?.graficoOS || [],
         faturasPendentes: d?.faturasPendentes || [],
         ultimosLeads: d?.ultimosLeads || [],
       });
@@ -263,11 +267,6 @@ export default function VisaoGeralPage() {
 
   if (!data) return null;
 
-  const taxaInadimplencia =
-    data.financeiro.faturamentoMes > 0
-      ? ((data.financeiro.inadimplenciaMes / data.financeiro.faturamentoMes) * 100).toFixed(1)
-      : '0';
-
   const taxaConversao =
     data.leads.totalMes > 0
       ? ((data.leads.convertidosMes / data.leads.totalMes) * 100).toFixed(1)
@@ -308,100 +307,7 @@ export default function VisaoGeralPage() {
       )}
 
       {/* ============================================================ */}
-      {/* ROW 1 — Financeiro destaque */}
-      {/* ============================================================ */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Recebido Hoje */}
-        <Card className="bg-zinc-900/40 border-zinc-800">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-mono text-emerald-500 uppercase tracking-wider">
-                  Recebido Hoje
-                </p>
-                <p className="text-2xl font-bold text-emerald-400 font-mono mt-1">
-                  {formatCurrency(data.recebidoHoje.valor)}
-                </p>
-                <p className="text-xs text-zinc-500 font-mono mt-1">
-                  {data.recebidoHoje.quantidade} pagamento(s)
-                </p>
-              </div>
-              <div className="p-3 bg-emerald-500/10 rounded-xl">
-                <DollarSign className="w-6 h-6 text-emerald-500" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Faturamento do Mês */}
-        <Card className="bg-zinc-900/40 border-zinc-800">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-mono text-emerald-500 uppercase tracking-wider">
-                  Faturamento Mês
-                </p>
-                <p className="text-2xl font-bold text-white font-mono mt-1">
-                  {formatCurrency(data.financeiro.faturamentoMes)}
-                </p>
-                <p className="text-xs text-zinc-500 font-mono mt-1">
-                  {data.financeiro.totalFaturas} faturas emitidas
-                </p>
-              </div>
-              <div className="p-3 bg-blue-500/10 rounded-xl">
-                <BarChart3 className="w-6 h-6 text-blue-500" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Recebido no Mês */}
-        <Card className="bg-zinc-900/40 border-zinc-800">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-mono text-emerald-500 uppercase tracking-wider">
-                  Recebido no Mês
-                </p>
-                <p className="text-2xl font-bold text-emerald-400 font-mono mt-1">
-                  {formatCurrency(data.financeiro.recebidoMes)}
-                </p>
-                <p className="text-xs text-zinc-500 font-mono mt-1">
-                  {data.financeiro.faturasPagas} faturas pagas
-                </p>
-              </div>
-              <div className="p-3 bg-emerald-500/10 rounded-xl">
-                <TrendingUp className="w-6 h-6 text-emerald-500" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Inadimplência */}
-        <Card className="bg-zinc-900/40 border-zinc-800">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-mono text-emerald-500 uppercase tracking-wider">
-                  Inadimplência
-                </p>
-                <p className="text-2xl font-bold text-red-400 font-mono mt-1">
-                  {formatCurrency(data.financeiro.inadimplenciaMes)}
-                </p>
-                <p className="text-xs text-zinc-500 font-mono mt-1">
-                  {data.financeiro.faturasVencidas} vencidas ({taxaInadimplencia}%)
-                </p>
-              </div>
-              <div className="p-3 bg-red-500/10 rounded-xl">
-                <AlertTriangle className="w-6 h-6 text-red-500" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* ============================================================ */}
-      {/* ROW 2 — Clientes e Leads */}
+      {/* ROW 1 — Clientes e Leads */}
       {/* ============================================================ */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Clientes Ativos */}
@@ -565,20 +471,20 @@ export default function VisaoGeralPage() {
       </div>
 
       {/* ============================================================ */}
-      {/* ROW 4 — Gráfico de Faturamento */}
+      {/* ROW 4 — Gráfico de Ordens de Serviço */}
       {/* ============================================================ */}
       <Card className="bg-zinc-900/40 border-zinc-800">
         <CardHeader className="pb-2">
           <CardTitle className="text-white font-mono text-lg">
-            Faturamento — Últimos 6 Meses
+            Ordens de Serviço — Últimos 6 Meses
           </CardTitle>
           <CardDescription className="font-mono text-zinc-500">
-            <span className="inline-block w-3 h-3 bg-zinc-700/50 rounded mr-1" /> Total
-            <span className="inline-block w-3 h-3 bg-emerald-500/70 rounded ml-3 mr-1" /> Recebido
+            <span className="inline-block w-3 h-3 bg-zinc-700/50 rounded mr-1" /> Abertas
+            <span className="inline-block w-3 h-3 bg-emerald-500/70 rounded ml-3 mr-1" /> Concluídas
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <SimpleBarChart data={data.graficoFaturamento} />
+          <OSBarChart data={data.graficoOS} />
         </CardContent>
       </Card>
 

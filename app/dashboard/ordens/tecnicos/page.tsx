@@ -7,7 +7,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   Users, User, Wrench, Clock, CheckCircle2, XCircle, AlertTriangle,
-  ChevronRight, ChevronDown, Loader2, MapPin, Phone, Zap, X, Map
+  ChevronRight, ChevronDown, Loader2, MapPin, Phone, Zap, X, Map as MapIcon
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 
@@ -375,7 +375,7 @@ export default function PainelTecnicosPage() {
             onClick={() => setMostrarMapa(m => !m)}
           >
             <div className="flex items-center gap-2">
-              <Map className="w-4 h-4 text-emerald-400" />
+              <MapIcon className="w-4 h-4 text-emerald-400" />
               <span className="text-xs font-mono font-bold uppercase text-white">Mapa em Tempo Real</span>
               {localizacoes.length > 0 && (
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/20">

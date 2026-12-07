@@ -603,15 +603,33 @@ function ZoomHandler({ setZoomAtual }: { setZoomAtual: (zoom: number) => void })
 
 function ViewportHandler({ setBounds }: { setBounds: (b: any) => void }) {
   const { useMapEvents } = require('react-leaflet');
+  const boundsRef = useRef<any>(null);
+  const updateBounds = useCallback((newBounds: any) => {
+    if (!newBounds) return;
+    const prev = boundsRef.current;
+    // Só atualiza se os bounds realmente mudaram (evita loop infinito)
+    if (
+      prev &&
+      Math.abs(prev.getSouth() - newBounds.getSouth()) < 0.0001 &&
+      Math.abs(prev.getNorth() - newBounds.getNorth()) < 0.0001 &&
+      Math.abs(prev.getWest() - newBounds.getWest()) < 0.0001 &&
+      Math.abs(prev.getEast() - newBounds.getEast()) < 0.0001
+    ) {
+      return;
+    }
+    boundsRef.current = newBounds;
+    setBounds(newBounds);
+  }, [setBounds]);
+
   const map = useMapEvents({
     moveend() {
-      setBounds(map.getBounds());
+      updateBounds(map.getBounds());
     },
     zoomend() {
-      setBounds(map.getBounds());
+      updateBounds(map.getBounds());
     },
     load() {
-      setBounds(map.getBounds());
+      updateBounds(map.getBounds());
     }
   });
   return null;
