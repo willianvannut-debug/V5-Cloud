@@ -147,12 +147,19 @@ export default function TabFinanceiro({ clienteId, empresa, cliente, editando, f
     setTimeout(() => setErroMsg(''), 6000);
   };
 
-  const formatarData = (dateStr: string | null) => {
+  const formatarData = (dateStr: string | null | undefined) => {
     if (!dateStr) return '-';
     try {
-      return new Date(dateStr + 'T00:00:00').toLocaleDateString('pt-BR');
+      // Tenta YYYY-MM-DD primeiro
+      let d = new Date(dateStr + 'T00:00:00');
+      if (isNaN(d.getTime())) {
+        // Tenta parse direto (formatos com timezone, ISO, etc)
+        d = new Date(dateStr);
+      }
+      if (isNaN(d.getTime())) return String(dateStr);
+      return d.toLocaleDateString('pt-BR');
     } catch {
-      return dateStr;
+      return String(dateStr);
     }
   };
 
@@ -371,8 +378,10 @@ export default function TabFinanceiro({ clienteId, empresa, cliente, editando, f
       return;
     }
     const valor = formatarValor(parseFloat(fatura.amount || 0));
-    const venc = formatarData(fatura.due_date);
-    const tipo = fatura.billing_type || 'BOLETO';
+    const vencRaw = getFaturaField(fatura, 'due_date', 'dueDate', 'data_vencimento');
+    console.log('DEBUG fatura WhatsApp:', { keys: Object.keys(fatura), due_date: fatura.due_date, dueDate: fatura.dueDate, vencRaw });
+    const venc = formatarData(vencRaw);
+    const tipo = fatura.billing_type || fatura.billingType || 'BOLETO';
 
     let linkPagamento = '';
     const pixCopy = getFaturaField(fatura, 'pix_copy_paste', 'pixCopyPaste');
