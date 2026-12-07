@@ -150,14 +150,13 @@ export default function TabFinanceiro({ clienteId, empresa, cliente, editando, f
   const formatarData = (dateStr: string | null | undefined) => {
     if (!dateStr) return '-';
     try {
-      // Tenta YYYY-MM-DD primeiro
-      let d = new Date(dateStr + 'T00:00:00');
-      if (isNaN(d.getTime())) {
-        // Tenta parse direto (formatos com timezone, ISO, etc)
-        d = new Date(dateStr);
-      }
-      if (isNaN(d.getTime())) return String(dateStr);
-      return d.toLocaleDateString('pt-BR');
+      const s = String(dateStr);
+      // Se já está em DD/MM/YYYY, retorna direto
+      if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s;
+      // Extrai YYYY-MM-DD de qualquer formato (ex: "2026-12-10", "2026-12-10T00:00:00Z")
+      const match = s.match(/(\d{4})-(\d{2})-(\d{2})/);
+      if (match) return `${match[3]}/${match[2]}/${match[1]}`;
+      return s;
     } catch {
       return String(dateStr);
     }
