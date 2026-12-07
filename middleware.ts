@@ -30,12 +30,48 @@ function apiPublica(pathname: string, method: string) {
   );
 }
 
+// Origens permitidas para CORS (PWA do cliente)
+const CORS_ORIGINS = [
+  'https://v5cloud-app.vercel.app',
+  'https://v5fibra-app.vercel.app',
+  'http://localhost:8081',
+  'http://localhost:19006',
+];
+
+// Rotas que precisam de CORS (acessadas pelo app do cliente)
+function precisaCors(pathname: string) {
+  return pathname.startsWith('/api/cliente/') || pathname.startsWith('/api/empresa-config/');
+}
+
+function corsHeaders(origin: string) {
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Max-Age': '86400',
+  };
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const ehApi = pathname.startsWith('/api/');
+  const origin = request.headers.get('origin') || '';
+  const originPermitida = CORS_ORIGINS.includes(origin);
 
-  if (ehApi && (request.method === 'OPTIONS' || apiPublica(pathname, request.method))) {
+  // OPTIONS preflight — responde direto com CORS headers
+  if (ehApi && request.method === 'OPTIONS') {
+    if (originPermitida && precisaCors(pathname)) {
+      return new NextResponse(null, { status: 204, headers: corsHeaders(origin) });
+    }
     return NextResponse.next();
+  }
+
+  if (ehApi && apiPublica(pathname, request.method)) {
+    const response = NextResponse.next();
+    if (originPermitida && precisaCors(pathname)) {
+      Object.entries(corsHeaders(origin)).forEach(([k, v]) => response.headers.set(k, v));
+    }
+    return response;
   }
 
   const token = request.cookies.get('v5_session')?.value;
