@@ -13,6 +13,24 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        // CORS para o app do cliente (PWA)
+        source: '/api/cliente/:path*',
+        headers: [
+          { key: 'Access-Control-Allow-Origin', value: 'https://v5cloud-app.vercel.app' },
+          { key: 'Access-Control-Allow-Methods', value: 'GET, POST, PATCH, OPTIONS' },
+          { key: 'Access-Control-Allow-Headers', value: 'Content-Type, Authorization' },
+        ],
+      },
+      {
+        // CORS para config do provedor (usado pelo app)
+        source: '/api/empresa-config/:path*',
+        headers: [
+          { key: 'Access-Control-Allow-Origin', value: 'https://v5cloud-app.vercel.app' },
+          { key: 'Access-Control-Allow-Methods', value: 'GET, POST, OPTIONS' },
+          { key: 'Access-Control-Allow-Headers', value: 'Content-Type, Authorization' },
+        ],
+      },
+      {
         source: '/((?!viabilidade/).*)',
         headers: [
           {
