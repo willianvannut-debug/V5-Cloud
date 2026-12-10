@@ -194,11 +194,11 @@ function RegisterForm() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-[10px] uppercase text-zinc-400 tracking-wider">E-mail Corporativo</label>
+              <label className="text-[10px] uppercase text-zinc-400 tracking-wider">E-mail</label>
               <div className="relative">
                 <Mail className="absolute left-3.5 top-3 w-4 h-4 text-zinc-500" />
                 <input 
-                  type="email" required disabled={!!emailParam} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="colaborador@provedora.com"
+                  type="email" required disabled={!!emailParam} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="seuemail@gmail.com"
                   className={`w-full bg-black/60 border rounded-xl px-3.5 py-2.5 pl-10 text-xs transition-colors ${
                     emailParam ? 'border-emerald-500/40 text-emerald-400 cursor-not-allowed bg-emerald-950/10' : 'border-zinc-800 text-white focus:outline-none focus:border-emerald-500'
                   }`}

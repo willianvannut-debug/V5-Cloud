@@ -9,6 +9,7 @@
 //  GET   me                         | PATCH me { latitude, longitude, ponto_referencia }
 //  GET   faturas                    (?abertas=1 → só pendentes/vencidas)
 //  GET   contrato
+//  GET   contrato/documento         (documento completo com cláusulas)
 //  GET   categorias
 //  GET   chamados                   | POST chamados { categoria_id, assunto, descricao, prioridade }
 //  GET   chamados/:id               | POST chamados/:id/mensagens { mensagem }
@@ -25,9 +26,16 @@ import {
 } from '@/lib/cliente-auth';
 import { statusParaCliente, soDigitos } from '@/lib/faturas-status';
 
+// CORS headers para permitir chamadas do app mobile (Expo Web dev + produção)
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
 type Ctx = { params: Promise<{ rota: string[] }> };
-const ok = (data: unknown, status = 200) => NextResponse.json(data, { status });
-const erro = (mensagem: string, status = 400, codigo?: string) => NextResponse.json({ erro: mensagem, codigo }, { status });
+const ok = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: corsHeaders });
+const erro = (mensagem: string, status = 400, codigo?: string) => NextResponse.json({ erro: mensagem, codigo }, { status, headers: corsHeaders });
 const texto = (v: unknown, max = 2000) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 async function corpo(req: Request) {
@@ -188,6 +196,76 @@ async function contrato(_req: Request, s: SessaoCliente) {
   return ok({ contrato: data || null });
 }
 
+async function contratoDocumento(_req: Request, s: SessaoCliente) {
+  // Busca o documento de contrato gerado para este cliente
+  const { data } = await db.from('documentos_contrato').select('id, titulo, conteudo, status, created_at')
+    .eq('cliente_id', s.clienteId).eq('empresa_id', s.empresaId)
+    .in('status', ['ativo', 'assinado', 'rascunho'])
+    .order('created_at', { ascending: false }).limit(1).maybeSingle();
+
+  if (data) return ok({ documento: data });
+
+  // Se não tem documento gerado, tenta gerar a partir do modelo + dados do contrato
+  const { data: contratoAtivo } = await db.from('contratos').select('*, plano:planos(*)')
+    .eq('cliente_id', s.clienteId).eq('empresa_id', s.empresaId).eq('status', 'ativo')
+    .order('created_at', { ascending: false }).limit(1).maybeSingle();
+
+  if (!contratoAtivo) return ok({ documento: null });
+
+  // Busca modelo de contrato ativo da empresa
+  const { data: modelo } = await db.from('modelos_contrato').select('id, nome, conteudo')
+    .eq('empresa_id', s.empresaId).eq('ativo', true).limit(1).maybeSingle();
+
+  if (!modelo || !modelo.conteudo) return ok({ documento: null });
+
+  // Busca dados do cliente para preencher o template
+  const { data: cliente } = await db.from('clientes').select('*')
+    .eq('id', s.clienteId).maybeSingle();
+
+  if (!cliente) return ok({ documento: null });
+
+  // Substitui variáveis do template
+  let html = modelo.conteudo;
+  const vars: Record<string, string> = {
+    nome_cliente: cliente.nome || '',
+    cpf_cliente: cliente.cpf || '',
+    cnpj_cliente: cliente.cnpj || '',
+    email_cliente: cliente.email || '',
+    telefone_cliente: cliente.telefone || '',
+    endereco: [cliente.endereco, cliente.numero, cliente.complemento, cliente.bairro].filter(Boolean).join(', '),
+    cidade: cliente.cidade || '',
+    estado: cliente.estado || '',
+    cep: cliente.cep || '',
+    plano_nome: contratoAtivo.plano?.nome || '',
+    plano_velocidade: contratoAtivo.plano?.velocidade ? `${contratoAtivo.plano.velocidade} Mbps` : '',
+    plano_preco: contratoAtivo.plano?.preco ? `R$ ${Number(contratoAtivo.plano.preco).toFixed(2).replace('.', ',')}` : '',
+    data_inicio: contratoAtivo.data_inicio || '',
+    data_vencimento: contratoAtivo.data_vencimento || '',
+    fidelidade: contratoAtivo.fidelidade_meses ? `${contratoAtivo.fidelidade_meses} meses` : 'Sem fidelidade',
+    data_atual: new Date().toLocaleDateString('pt-BR'),
+  };
+  for (const [k, v] of Object.entries(vars)) {
+    html = html.replace(new RegExp(`\\{\\{${k}\\}\\}`, 'g'), v);
+  }
+  // Limpa variáveis não substituídas
+  html = html.replace(/\{\{[^}]+\}\}/g, '');
+
+  // Salva o documento gerado
+  const { data: novoDoc } = await db.from('documentos_contrato').insert({
+    empresa_id: s.empresaId,
+    cliente_id: s.clienteId,
+    modelo_id: modelo.id,
+    titulo: modelo.nome || 'Contrato de Prestação de Serviços',
+    cliente_nome: cliente.nome,
+    cliente_documento: cliente.cpf || cliente.cnpj,
+    conteudo: html,
+    status: 'ativo',
+    tipo: 'gerado',
+  }).select('id, titulo, conteudo, status, created_at').single();
+
+  return ok({ documento: novoDoc || null });
+}
+
 async function categorias(_req: Request, s: SessaoCliente) {
   const { data } = await db.from('chamado_categorias').select('id, nome, descricao, prioridade_padrao')
     .eq('empresa_id', s.empresaId).eq('ativo', true).order('nome');
@@ -341,6 +419,7 @@ async function rotear(req: Request, ctx: Ctx) {
 
   if (a === 'me' && (m === 'GET' || m === 'PATCH')) return me(req, s);
   if (a === 'faturas' && m === 'GET') return faturas(req, s);
+  if (a === 'contrato' && b === 'documento' && m === 'GET') return contratoDocumento(req, s);
   if (a === 'contrato' && m === 'GET') return contrato(req, s);
   if (a === 'categorias' && m === 'GET') return categorias(req, s);
   if (a === 'chamados' && !b && (m === 'GET' || m === 'POST')) return chamados(req, s);
@@ -357,3 +436,6 @@ async function rotear(req: Request, ctx: Ctx) {
 export const GET = rotear;
 export const POST = rotear;
 export const PATCH = rotear;
+export function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: corsHeaders });
+}

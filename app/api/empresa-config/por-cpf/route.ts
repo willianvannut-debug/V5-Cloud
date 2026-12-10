@@ -38,16 +38,17 @@ export async function POST(request: NextRequest) {
     const cpfMascara = cpfLimpo.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
 
     // Buscar cliente pelo CPF (tenta com máscara, depois sem)
+    // Usa .limit(1) para evitar erro quando há CPFs duplicados no banco
     let cliente = null;
-    const r1 = await supabase.from('clientes').select('empresa_id').eq('cpf', cpfMascara).single();
+    const r1 = await supabase.from('clientes').select('empresa_id').eq('cpf', cpfMascara).limit(1).maybeSingle();
     if (r1.data) {
       cliente = r1.data;
     } else {
-      const r2 = await supabase.from('clientes').select('empresa_id').eq('cpf', cpfLimpo).single();
+      const r2 = await supabase.from('clientes').select('empresa_id').eq('cpf', cpfLimpo).limit(1).maybeSingle();
       if (r2.data) {
         cliente = r2.data;
       } else {
-        const r3 = await supabase.from('clientes').select('empresa_id').eq('cpf', cpf).single();
+        const r3 = await supabase.from('clientes').select('empresa_id').eq('cpf', cpf).limit(1).maybeSingle();
         cliente = r3.data;
       }
     }
