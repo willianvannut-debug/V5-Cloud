@@ -1,4 +1,4 @@
-// middleware.ts
+// proxy.ts (Next.js 16: middleware renomeado para proxy)
 // Protege o painel, a área do técnico e as APIs internas.
 // Rotas de API públicas (site, app do cliente, webhooks, cron) passam direto
 // e fazem a própria validação dentro da rota.
@@ -52,7 +52,7 @@ function corsHeaders(origin: string) {
   };
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const ehApi = pathname.startsWith('/api/');
   const origin = request.headers.get('origin') || '';
