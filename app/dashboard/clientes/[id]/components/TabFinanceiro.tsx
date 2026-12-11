@@ -39,9 +39,15 @@ async function financialApi(method: string, path: string, body?: any) {
     body: body ? JSON.stringify(body) : undefined,
   });
 
-  const data = await res.json();
+  let data: any;
+  try {
+    data = await res.json();
+  } catch {
+    throw new Error(`Erro ${res.status}: resposta inválida do servidor`);
+  }
   if (!res.ok) {
-    throw new Error(data.error || `Erro ${res.status}`);
+    const msg = data.error || data.message || `Erro ${res.status}`;
+    throw new Error(msg);
   }
   return data;
 }

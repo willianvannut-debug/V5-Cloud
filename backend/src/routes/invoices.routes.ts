@@ -213,6 +213,25 @@ export function invoiceRoutes(db: Pool) {
         return res.status(400).json({ error: 'CPF/CNPJ do cliente é obrigatório para gerar cobrança no WidePay. Cadastre o CPF do cliente primeiro.' });
       }
 
+      // Validar tamanho do CPF/CNPJ
+      const docLimpo = customerDocument.replace(/\D/g, '');
+      if (docLimpo.length !== 11 && docLimpo.length !== 14) {
+        return res.status(400).json({ error: `CPF/CNPJ inválido (${docLimpo.length} dígitos). CPF deve ter 11 e CNPJ 14 dígitos.` });
+      }
+
+      // Validar data de vencimento não pode ser no passado
+      const hoje = new Date();
+      hoje.setHours(0, 0, 0, 0);
+      const dataVenc = new Date(dueDate + 'T12:00:00');
+      if (dataVenc < hoje) {
+        return res.status(400).json({ error: 'Data de vencimento não pode ser no passado.' });
+      }
+
+      // Validar valor
+      if (typeof amount !== 'number' || amount <= 0) {
+        return res.status(400).json({ error: 'Valor deve ser um número maior que zero.' });
+      }
+
       // Buscar config do gateway (gateway_configs usa tenant_id)
       const configResult = await db.query(
         'SELECT * FROM gateway_configs WHERE tenant_id = $1 AND enabled = true ORDER BY created_at ASC LIMIT 1',
@@ -301,11 +320,26 @@ export function invoiceRoutes(db: Pool) {
 
       if (!wpData.sucesso) {
         // Montar mensagem detalhada com os campos que falharam
+        console.log('=== WIDEPAY ERRO COMPLETO ===');
+        console.log(JSON.stringify(wpData, null, 2));
+        console.log('=============================');
+
         let errorMsg = wpData.erro || 'Erro ao criar cobrança no Wide Pay';
-        if (wpData.validacao && typeof wpData.validacao === 'object') {
-          const campos = Object.entries(wpData.validacao).map(([k, v]) => k + ': ' + v).join('; ');
-          if (campos) errorMsg += ' Detalhes: ' + campos;
+
+        // WidePay pode retornar validação como objeto ou string
+        if (wpData.validacao) {
+          if (typeof wpData.validacao === 'object') {
+            const campos = Object.entries(wpData.validacao).map(([k, v]) => `${k}: ${v}`).join('; ');
+            if (campos) errorMsg += ` | ${campos}`;
+          } else if (typeof wpData.validacao === 'string') {
+            errorMsg += ` | ${wpData.validacao}`;
+          }
         }
+
+        // Verificar se tem campo 'mensagem' ou 'message'
+        if (wpData.mensagem) errorMsg += ` | ${wpData.mensagem}`;
+        if (wpData.message) errorMsg += ` | ${wpData.message}`;
+
         return res.status(400).json({ error: errorMsg });
       }
 
